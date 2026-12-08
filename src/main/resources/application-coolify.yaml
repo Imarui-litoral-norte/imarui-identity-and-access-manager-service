@@ -1,0 +1,9 @@
+server:
+  address: 0.0.0.0
+  port: 8080
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '${IAM_TRUSTED_PROXY_REGEX:(?!)}'
+      protocol-header: X-Forwarded-Proto
+      protocol-header-https-value: https

@@ -1,0 +1,11 @@
+**
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/**
+!src/
+!src/**
+**/application-local.*
+**/*.pem
+**/*.key
+**/*.p12

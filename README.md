@@ -21,6 +21,8 @@ Maven Wrapper e springdoc OpenAPI. Redis e Mail permanecem dependências dos com
 
 ## Execução
 
+Para executar a imagem de produção atrás do proxy, siga o [guia do Coolify](docs/authentication/coolify.md).
+
 Configure DB_URL, DB_USERNAME, DB_PASSWORD e JWT_SECRET (pelo menos 32 bytes UTF-8).
 JWT_ISSUER e APP_BASE_URL têm defaults documentados no guia de operação. Forneça um operador/token confiável
 para acessar operações protegidas; Identity não cria administrador padrão nem emite tokens de login.
