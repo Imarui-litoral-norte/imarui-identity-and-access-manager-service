@@ -1,6 +1,10 @@
 package br.com.imarui.ima.identity.api.controller.identity;
 
 import br.com.imarui.ima.identity.core.application.command.identity.SelfDeleteIdentityCommand;
+import br.com.imarui.ima.identity.core.application.usecase.identity.GetOwnEmployeeAffiliationUseCase;
+import br.com.imarui.ima.identity.core.domain.model.tenant.TenantId;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
 import br.com.imarui.ima.identity.core.application.usecase.identity.SelfDeleteIdentityUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -18,6 +22,19 @@ import org.springframework.web.bind.annotation.*;
 public class SelfIdentityController {
     private final SelfDeleteIdentityUseCase deletion;
     public record DeleteRequest(@Size(min = 1, max = 500) String reason) {}
+
+    private final GetOwnEmployeeAffiliationUseCase employeeAffiliation;
+
+    public record EmployeeAffiliationResponse(UUID tenantId, String matricula) {}
+
+    @GetMapping("/employee-affiliation")
+    @Operation(summary = "Consultar o próprio vínculo de funcionário ativo")
+    public ResponseEntity<EmployeeAffiliationResponse> employeeAffiliation(@RequestParam UUID tenantId) {
+        return employeeAffiliation.execute(TenantId.from(tenantId))
+                .map(matricula -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                        .body(new EmployeeAffiliationResponse(tenantId, matricula)))
+                .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
+    }
 
     @DeleteMapping
     @ApiResponse(responseCode = "204", description = "Identity deleted")
