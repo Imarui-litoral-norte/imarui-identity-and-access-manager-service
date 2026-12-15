@@ -35,14 +35,33 @@ public class AdminEmployeeIdentityController {
     @Operation(summary = "Cadastrar funcionário diretamente",
             description = "Cria identidade pessoa física pendente e vínculo EMPLOYEE em uma transação. O primeiro acesso usa o fluxo de ativação do IIAM.")
     public ResponseEntity<CreateEmployeeIdentityUseCase.Result> create(@Valid @RequestBody Request request) {
-        if (!(request.person().toCommand() instanceof CreatePersonIdentityApplicationCommand person)) {
-            throw new IllegalArgumentException("Employee identity requires a CPF.");
-        }
-        var result = createEmployee.execute(person, TenantId.from(request.tenantId()), request.matricula());
+        var result = createEmployee.execute(request.person().toCommand(), TenantId.from(request.tenantId()), request.matricula());
         return ResponseEntity.created(URI.create("/api/v1/identities/" + result.identityId()))
                 .cacheControl(CacheControl.noStore()).body(result);
     }
 
     public record Request(@NotNull UUID tenantId, @NotBlank @Size(max = 255) String matricula,
-                          @NotNull @Valid CreateUserIdentityApplicationRequest person) {}
+                          @NotNull @Valid EmployeePerson person) {}
+
+    public record EmployeePerson(
+            @NotBlank @Size(max = 150) String name,
+            @NotBlank @Size(max = 24) String document,
+            @jakarta.validation.constraints.Email @Size(max = 254) String email,
+            @jakarta.validation.constraints.Past java.time.LocalDate birthDate,
+            @jakarta.validation.constraints.Pattern(regexp="^(?=(?:\\D*\\d){10,15}\\D*$)[0-9+()\\-\\s]+$") String phoneNumber,
+            @NotBlank @Size(min = 3, max = 64) String nickname) {
+        public EmployeePerson {
+            if (email != null && email.isBlank()) email = null;
+            if (phoneNumber != null && phoneNumber.isBlank()) phoneNumber = null;
+        }
+
+        CreatePersonIdentityApplicationCommand toCommand() {
+            var request = new CreateUserIdentityApplicationRequest(
+                    name, document, email, birthDate, phoneNumber, null, nickname);
+            if (!(request.toCommand() instanceof CreatePersonIdentityApplicationCommand person)) {
+                throw new IllegalArgumentException("Employee identity requires a CPF.");
+            }
+            return person;
+        }
+    }
 }

@@ -46,7 +46,7 @@ public final class PersonIdentity extends Identity {
 
   public static PersonIdentity create(
       @NotNull IdentityId id,
-      @NotNull IdentityEmail primaryEmail,
+      @Nullable IdentityEmail primaryEmail,
       @NotNull IdentityFullName fullName,
       @NotNull Cpf cpf,
       @Nullable LocalDate birthDate,
@@ -73,7 +73,7 @@ public final class PersonIdentity extends Identity {
 
   public static PersonIdentity reconstitute(
       @NotNull IdentityId id,
-      @NotNull IdentityEmail primaryEmail,
+      @Nullable IdentityEmail primaryEmail,
       @NotNull IdentityFullName fullName,
       @NotNull Cpf cpf,
       @Nullable LocalDate birthDate,

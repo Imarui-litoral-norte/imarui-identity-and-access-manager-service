@@ -17,6 +17,16 @@ import org.junit.jupiter.params.provider.EnumSource;
 class GlobalLoginIdentifiersIntegrationTest extends IdentityIntegrationSupport {
   @Autowired IdentityAuthenticationApi resolver;
   @Autowired ChangeNicknameUseCase rename;
+  @Autowired br.com.imarui.ima.identity.core.application.usecase.identity.CreateEmployeeIdentityUseCase employees;
+
+  @Test void employeeCanActivateAndLogInByCpfWithoutEmail() {
+    var created = employees.execute(new CreatePersonIdentityApplicationCommand(
+        "Pessoa Teste", "52998224725", null, null, null, "teste-sem-email"), tenant.getId(), "123");
+    var id = IdentityId.from(created.identityId());
+    assertNull(identities.findById(id).orElseThrow().getPrimaryEmail());
+    firstAccess(id);
+    assertNotNull(authentication.login(null, "52998224725", "Fixture password 123!").accessToken());
+  }
 
   @ParameterizedTest @EnumSource(IdentityKind.class)
   void resolvesAllKindsByGlobalNicknameAndEmailWithoutKind(IdentityKind kind) {

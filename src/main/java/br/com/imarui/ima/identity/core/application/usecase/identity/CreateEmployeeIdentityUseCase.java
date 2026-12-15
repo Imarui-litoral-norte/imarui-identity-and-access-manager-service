@@ -39,8 +39,8 @@ public class CreateEmployeeIdentityUseCase {
         access.requirePlatform("IDENTITY_MANAGE");
         var now = clock.instant();
         // Reuse provisioning and uniqueness rules without persisting an onboarding request.
-        var candidate = IdentityApplication.create(IdentityApplicationId.generate(),
-                Email.from(person.email()), CreateIdentityApplicationUseCase.detailsFrom(person),
+        var candidate = IdentityApplication.employeeCandidate(IdentityApplicationId.generate(),
+                person.email() == null ? null : Email.from(person.email()), CreateIdentityApplicationUseCase.detailsFrom(person),
                 now, person.nickname());
         candidate.assignNickname(person.nickname());
         registrationLock.acquire(candidate);

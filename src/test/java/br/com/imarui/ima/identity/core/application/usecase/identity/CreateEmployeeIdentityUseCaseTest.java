@@ -64,6 +64,17 @@ class CreateEmployeeIdentityUseCaseTest {
         verify(affiliations, never()).save(any());
     }
 
+    @Test
+    void createsEmployeeWithoutContactOrBirthDate() {
+        allowTenant();
+        var minimal = new CreatePersonIdentityApplicationCommand(
+                "Funcionario de Teste", "52998224725", null, null, null, "employee-test");
+        useCase.execute(minimal, tenantId, "123");
+        verify(identities).save(argThat(identity -> identity instanceof PersonIdentity p
+                && p.getPrimaryEmail() == null && p.getBirthDate() == null && p.getPhoneNumber() == null));
+        verify(affiliations).save(any());
+    }
+
     private void allowTenant() {
         Tenant tenant = mock(Tenant.class);
         when(tenant.canProvisionIdentities()).thenReturn(true);

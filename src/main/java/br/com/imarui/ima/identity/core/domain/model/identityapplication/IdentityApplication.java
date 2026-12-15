@@ -72,7 +72,7 @@ public final class IdentityApplication {
     this.nickname =
         br.com.imarui.ima.identity.core.domain.model.identity.Nickname.from(nickname).value();
     this.email = email;
-    if (email == null) throw new IllegalArgumentException("Email is required.");
+
 
     this.details = Objects.requireNonNull(details, "details cannot be null");
 
@@ -92,6 +92,14 @@ public final class IdentityApplication {
     validateState();
   }
 
+  // Only used for conflict checks and provisioning. Never persisted as an application.
+  public static IdentityApplication employeeCandidate(
+      IdentityApplicationId id, Email email, IdentityApplicationDetails details, Instant now, String nickname) {
+    if (details.kind() != IdentityKind.PERSON) throw new IllegalArgumentException("Employee requires a person");
+    return new IdentityApplication(id, email, details, IdentityApplicationStatus.PENDING,
+        now, null, null, null, null, null, null, nickname);
+  }
+
   public static IdentityApplication create(
       @NotNull IdentityApplicationId id,
       @NotNull Email email,
@@ -102,7 +110,7 @@ public final class IdentityApplication {
 
     return new IdentityApplication(
         id,
-        email,
+        Objects.requireNonNull(email, "Email is required."),
         details,
         IdentityApplicationStatus.PENDING,
         now,
@@ -130,7 +138,7 @@ public final class IdentityApplication {
       String nickname) {
     return new IdentityApplication(
         id,
-        email,
+        Objects.requireNonNull(email, "Email is required."),
         details,
         status,
         requestedAt,

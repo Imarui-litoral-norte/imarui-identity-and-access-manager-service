@@ -6,6 +6,7 @@ import br.com.imarui.ima.identity.core.domain.exception.identity.IdentityAlready
 import br.com.imarui.ima.identity.core.domain.exception.identity.IdentityAlreadyDisabledException;
 import br.com.imarui.ima.identity.core.domain.exception.identity.IdentityNotDisabledException;
 import br.com.imarui.ima.identity.core.domain.exception.identity.InvalidIdentityStateException;
+import br.com.imarui.ima.identity.core.domain.model.identity.person.PersonIdentity;
 import java.time.Instant;
 import java.util.Objects;
 import lombok.Getter;
@@ -41,7 +42,7 @@ public abstract class Identity {
 
     this.nickname = Nickname.from(nickname).value();
     this.primaryEmail = primaryEmail;
-    if (primaryEmail == null) throw new IllegalArgumentException("Primary email is required.");
+    if (primaryEmail == null && !(this instanceof PersonIdentity)) throw new IllegalArgumentException("Primary email is required.");
 
     this.status = Objects.requireNonNull(status, "status cannot be null");
 
@@ -128,7 +129,7 @@ public abstract class Identity {
 
     validateEventTime(now);
 
-    if (primaryEmail.equals(newPrimaryEmail)) {
+    if (newPrimaryEmail.equals(primaryEmail)) {
       return;
     }
 
