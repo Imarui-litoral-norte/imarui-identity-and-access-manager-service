@@ -23,17 +23,25 @@ public class RoleAdministrationUseCases {
   public Role create(String name,Role.Ownership ownership,UUID ownerScope,UUID ownerTenant,
       Set<String> permissions,PolicyChangeReason reason) {
     Objects.requireNonNull(ownership); permissions=Set.copyOf(permissions);
-    Role.requireOwnership(ownership,ownerScope,ownerTenant);
     if(permissions.size()>1000) throw new IllegalArgumentException("A Role may contain at most 1000 Permissions.");
-    UUID jurisdiction=ownership==Role.Ownership.GLOBAL?AuthorizationScope.PLATFORM_ID:ownerScope;
-    var context=guard.begin("AUTHORIZATION_ROLE_MANAGE",jurisdiction,reason);
+    var context=guard.begin("AUTHORIZATION_ROLE_MANAGE",state -> {
+      UUID scope=ownerScope;
+      if (ownership==Role.Ownership.TENANT && scope==null && ownerTenant!=null) {
+        scope=state.tenantScopes().get(ownerTenant);
+      }
+      Role.requireOwnership(ownership,scope,ownerTenant);
+      return ownership==Role.Ownership.GLOBAL?AuthorizationScope.PLATFORM_ID:scope;
+    },reason);
+    UUID resolvedOwnerScope=ownership==Role.Ownership.TENANT && ownerScope==null
+        ? context.before().tenantScopes().get(ownerTenant) : ownerScope;
+    UUID jurisdiction=ownership==Role.Ownership.GLOBAL?AuthorizationScope.PLATFORM_ID:resolvedOwnerScope;
     if (reservedRootName(name)) throw new SecurityException("ROOT is provisioned only by the protected bootstrap.");
     if (name!=null) name=name.strip();
-    if (ownership==Role.Ownership.TENANT && !Objects.equals(context.before().tenantScopes().get(ownerTenant),ownerScope))
+    if (ownership==Role.Ownership.TENANT && !Objects.equals(context.before().tenantScopes().get(ownerTenant),resolvedOwnerScope))
       throw new SecurityException("Role owner is not the Tenant's bound Scope.");
     for (var code:permissions) guard.delegate(context.before(),context.actor(),code,jurisdiction,false,context.hierarchy());
     var now=clock.instant();
-    var role=mutations.saveRole(new Role(null,name,ownership,ownerScope,ownerTenant,true,now,now,0));
+    var role=mutations.saveRole(new Role(null,name,ownership,resolvedOwnerScope,ownerTenant,true,now,now,0));
     mutations.replacePermissions(role.id(),permissions);
     mutations.audit(context.actor(),"ROLE_CREATED","ROLE",role.id().toString(),jurisdiction,reason,null,
         Map.of("role",role,"permissions",permissions),now);

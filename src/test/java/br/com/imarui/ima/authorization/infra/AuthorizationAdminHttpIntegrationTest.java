@@ -60,7 +60,7 @@ class AuthorizationAdminHttpIntegrationTest extends IdentityIntegrationSupport {
   }
   @Test void roleCrudLifecyclePermissionsAndVersionConflicts() throws Exception {
     var jwt=liveToken(reviewer);
-    var response=http("POST",API+"/roles",json.writeValueAsString(new RoleCreate(name(),Role.Ownership.TENANT,scope(),tenant.getId().value(),Set.of(),REASON.reason(),UUID.randomUUID())),jwt);
+    var response=http("POST",API+"/roles",json.writeValueAsString(new RoleCreate(name(),Role.Ownership.TENANT,null,tenant.getId().value(),Set.of(),REASON.reason(),UUID.randomUUID())),jwt);
     assertEquals(201,response.statusCode(),response.body()); long id=json.readTree(response.body()).path("id").asLong();
     var permissions=new Permissions(Set.of("IDENTITY_READ"),0L,REASON.reason(),UUID.randomUUID());
     assertEquals(200,http("PUT",API+"/roles/"+id+"/permissions",json.writeValueAsString(permissions),jwt).statusCode());
