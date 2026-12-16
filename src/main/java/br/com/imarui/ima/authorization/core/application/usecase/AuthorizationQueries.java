@@ -81,6 +81,14 @@ public class AuthorizationQueries {
         .filter(p -> prefix==null || p.getCode().startsWith(prefix))
         .map(p -> new PermissionView(p.getId(),p.getCode(),p.getDescription(),p.getModule(),p.getServiceCode(),p.getNamespace(),p.isDeprecated(),p.getCatalogVersion())).toList(),page,size);
   }
+  public boolean ownPermission(UUID tenantId, String permission) {
+    var state = policies.current();
+    var identity = actors.requireIdentityId();
+    var scope = state.tenantScopes().get(tenantId);
+    return scope != null && state.activeTenants().contains(tenantId)
+        && evaluator.evaluate(state, identity, permission, scope).allowed();
+  }
+
   public Page<EffectivePermission> effective(UUID identity,UUID scope,String prefix,int page,int size) {
     var state=state(scope); var tree=new ScopeHierarchy(state.scopes());
     // Page codes before evaluation: at most 100 decisions, all from one current snapshot.

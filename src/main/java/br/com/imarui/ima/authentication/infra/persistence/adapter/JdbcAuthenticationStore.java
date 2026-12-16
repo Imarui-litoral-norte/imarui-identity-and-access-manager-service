@@ -38,7 +38,17 @@ public class JdbcAuthenticationStore implements AuthenticationStore {
         ) and not exists (
           select 1 from ima_affiliations where identity_id = ? and status = 'ACTIVE' and type <> 'EMPLOYEE'
         ) and not exists (
-          select 1 from authorization_identity_roles where identity_id = ? and active
+          select 1 from authorization_identity_roles assignment
+          join authorization_roles role on role.id = assignment.role_id
+          where assignment.identity_id = ? and assignment.active and (
+            role.name = 'ROOT' or not exists (
+              select 1 from authorization_role_permissions where role_id = role.id
+            ) or exists (
+              select 1 from authorization_role_permissions grant_row
+              join authorization_permissions permission on permission.id = grant_row.permission_id
+              where grant_row.role_id = role.id and permission.code <> 'delivery.RV_SELF_READ'
+            )
+          )
         )
         """, Boolean.class, id, id, id));
   }
