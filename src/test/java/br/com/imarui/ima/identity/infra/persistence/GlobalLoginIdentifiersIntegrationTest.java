@@ -19,6 +19,23 @@ class GlobalLoginIdentifiersIntegrationTest extends IdentityIntegrationSupport {
   @Autowired ChangeNicknameUseCase rename;
   @Autowired br.com.imarui.ima.identity.core.application.usecase.identity.CreateEmployeeIdentityUseCase employees;
 
+  @Test void findsDirectEmployeeBeforeFirstAccessOnlyWithReadPermission() throws Exception {
+    var created = employees.execute(new CreatePersonIdentityApplicationCommand(
+        "Pessoa Teste", "52998224725", null, null, null, "pendente"), tenant.getId(), "456");
+    var path = "/api/v1/identities/lookup-by-cpf";
+    var body = "{\"cpf\":\"529.982.247-25\"}";
+    assertEquals(403, http("POST", path, body, token(reviewer.getId())).statusCode());
+    var reader = token(reviewer.getId(), "IDENTITY_READ");
+    var response = http("POST", path, body, reader);
+    assertEquals(200, response.statusCode(), response.body());
+    assertTrue(response.body().contains(created.identityId().toString()));
+    assertFalse(response.body().contains("52998224725"));
+    assertEquals(404, http("POST", path, "{\"cpf\":\"11144477735\"}", reader).statusCode());
+    var dossier = http("GET", "/api/v1/identities/" + created.identityId(), null, reader);
+    assertEquals(200, dossier.statusCode(), dossier.body());
+    assertTrue(dossier.body().contains("PENDING"));
+  }
+
   @Test void employeeCanActivateAndLogInByCpfWithoutEmail() {
     var created = employees.execute(new CreatePersonIdentityApplicationCommand(
         "Pessoa Teste", "52998224725", null, null, null, "teste-sem-email"), tenant.getId(), "123");

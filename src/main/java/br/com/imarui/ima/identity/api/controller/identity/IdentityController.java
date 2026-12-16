@@ -5,6 +5,13 @@ import br.com.imarui.ima.identity.core.application.command.identity.GetIdentityU
 import br.com.imarui.ima.identity.core.application.result.identity.IdentityResult;
 import br.com.imarui.ima.identity.core.application.usecase.identity.GetIdentityUseCase;
 import br.com.imarui.ima.identity.core.domain.model.identity.IdentityId;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +31,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class IdentityController {
 
     private final GetIdentityUseCase getIdentityUseCase;
+
+    public record CpfLookup(@NotBlank @Size(max = 14) String cpf) {}
+    public record IdentityReference(UUID identityId) {}
+
+    @PostMapping("/lookup-by-cpf")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('IDENTITY_READ')")
+    @br.com.imarui.ima.platform.openapi.security.RequiredPermission("IDENTITY_READ")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Localizar identidade por CPF, inclusive antes do primeiro acesso")
+    public ResponseEntity<IdentityReference> lookup(@Valid @RequestBody CpfLookup request) {
+        var id = getIdentityUseCase.findIdByCpf(request.cpf());
+        if (id.isEmpty()) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new IdentityReference(id.get()));
+    }
 
     @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('IDENTITY_READ') or authentication.name == #identityId")
     @GetMapping("/{identityId}")
