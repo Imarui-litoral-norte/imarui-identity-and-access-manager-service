@@ -24,8 +24,30 @@ class GlobalLoginIdentifiersIntegrationTest extends IdentityIntegrationSupport {
         "Pessoa Teste", "52998224725", null, null, null, "teste-sem-email"), tenant.getId(), "123");
     var id = IdentityId.from(created.identityId());
     assertNull(identities.findById(id).orElseThrow().getPrimaryEmail());
-    firstAccess(id);
-    assertNotNull(authentication.login(null, "52998224725", "Fixture password 123!").accessToken());
+    var purpose = br.com.imarui.ima.authentication.core.domain.model.AuthenticationChallenge.Purpose.ACCOUNT_ACTIVATION;
+    var invitation = authentication.issueChallenge(id.value(), purpose);
+    assertThrows(IllegalArgumentException.class, () -> authentication.complete(invitation, "123", purpose));
+    authentication.complete(invitation, "1234", purpose);
+    assertNotNull(authentication.login(null, "52998224725", "1234").accessToken());
+    var reset = br.com.imarui.ima.authentication.core.domain.model.AuthenticationChallenge.Purpose.PASSWORD_RESET;
+    authentication.complete(authentication.issueChallenge(id.value(), reset), "abcd", reset);
+    actor(id);
+    authentication.changePassword(id.value(), "abcd", "9876");
+    assertNotNull(authentication.login(null, "52998224725", "9876").accessToken());
+    grantFixtureAdministration(id);
+    assertThrows(br.com.imarui.ima.authentication.core.application.exception.AuthenticationFailure.class,
+        () -> authentication.login(null, "52998224725", "9876"));
+    var recovery = authentication.issueChallenge(id.value(), reset);
+    assertThrows(IllegalArgumentException.class, () -> authentication.complete(recovery, "1234", reset));
+    authentication.complete(recovery, "Fixture password 123!", reset);
+  }
+
+  @Test void nonEmployeeCannotActivateWithFourDigits() {
+    var person = identities.save(sample(IdentityKind.PERSON, "ordinary@example.test"));
+    var purpose = br.com.imarui.ima.authentication.core.domain.model.AuthenticationChallenge.Purpose.ACCOUNT_ACTIVATION;
+    var invitation = authentication.issueChallenge(person.getId().value(), purpose);
+    assertThrows(IllegalArgumentException.class, () -> authentication.complete(invitation, "1234", purpose));
+    authentication.complete(invitation, "Fixture password 123!", purpose);
   }
 
   @ParameterizedTest @EnumSource(IdentityKind.class)

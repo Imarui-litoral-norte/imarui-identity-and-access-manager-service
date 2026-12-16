@@ -37,11 +37,16 @@ public record Credential(
   }
 
   public static void validatePassword(String password) {
-    if (password == null
-        || password.codePointCount(0, password.length()) < 12
+    validatePassword(password, false);
+  }
+
+  public static void validatePassword(String password, boolean operationalEmployee) {
+    int minimum = operationalEmployee ? 4 : 12;
+    if (password == null || password.isBlank()
+        || password.codePointCount(0, password.length()) < minimum
         || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
       throw new IllegalArgumentException(
-          "Password must have at least 12 characters and at most 72 UTF-8 bytes.");
+          "Password must have at least " + minimum + " characters and at most 72 UTF-8 bytes.");
   }
 
   @Override

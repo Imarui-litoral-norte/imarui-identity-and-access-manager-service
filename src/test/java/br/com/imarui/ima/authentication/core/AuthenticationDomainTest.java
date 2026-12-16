@@ -22,6 +22,12 @@ class AuthenticationDomainTest {
   @Test
   void passwordPolicyProtectsBcryptByteLimit() {
     assertDoesNotThrow(() -> Credential.validatePassword("Strong password 123!"));
+    for (String value : List.of("1234", "abcd", "!!!!", "12345678")) {
+      assertDoesNotThrow(() -> Credential.validatePassword(value, true));
+      assertThrows(IllegalArgumentException.class, () -> Credential.validatePassword(value));
+    }
+    for (String value : List.of("123", "    ", "é".repeat(37)))
+      assertThrows(IllegalArgumentException.class, () -> Credential.validatePassword(value, true));
     for (String value : List.of("weak", "é".repeat(37), "x".repeat(73)))
       assertThrows(IllegalArgumentException.class, () -> Credential.validatePassword(value));
   }

@@ -60,6 +60,7 @@ public class AuthenticationUseCases {
         || !identity.active()
         || identity.nickname() == null
         || !credential.allowed(now)
+        || (matches && shortPassword(password) && !store.isOperationalEmployee(identity.id()))
         || !matches) {
       if (credential != null && identity.active() && credential.allowed(now) && !matches)
         store.save(credential.failed(now));
@@ -246,7 +247,6 @@ public class AuthenticationUseCases {
 
   @Transactional
   public void complete(String raw, String password, Purpose purpose) {
-    Credential.validatePassword(password);
     String hash = hash(raw);
     var initial = store.challenge(hash, false).orElseThrow(AuthenticationFailure::new);
     var identity = identities.lock(initial.identityId()).orElseThrow(AuthenticationFailure::new);
@@ -259,6 +259,7 @@ public class AuthenticationUseCases {
         || (purpose == Purpose.ACCOUNT_ACTIVATION
             ? identity.status() != IdentityStatus.PENDING
             : !identity.active())) throw new AuthenticationFailure();
+    validateNewPassword(identity.id(), password);
     if (c == null) c = new Credential(identity.id(), null, 0, null, true, now, now);
     store.save(c.password(passwords.hash(password), now));
     store.consumePurpose(identity.id(), purpose, now);
@@ -272,7 +273,6 @@ public class AuthenticationUseCases {
 
   @Transactional(noRollbackFor = AuthenticationFailure.class)
   public void changePassword(UUID owner, String current, String next) {
-    Credential.validatePassword(next);
     var i = identities.lock(owner).orElseThrow(AuthenticationFailure::new);
     access.requireIdentity(owner);
     var c = store.credential(owner).orElseThrow(AuthenticationFailure::new);
@@ -283,9 +283,18 @@ public class AuthenticationUseCases {
       store.audit(owner, "PASSWORD_CHANGE_FAILED", now);
       throw new AuthenticationFailure();
     }
+    validateNewPassword(owner, next);
     store.save(c.password(passwords.hash(next), now));
     store.revoke(owner, now);
     store.audit(owner, "PASSWORD_CHANGED", now);
+  }
+
+  private void validateNewPassword(UUID owner, String password) {
+    Credential.validatePassword(password, shortPassword(password) && store.isOperationalEmployee(owner));
+  }
+
+  private static boolean shortPassword(String password) {
+    return password != null && password.codePointCount(0, password.length()) < 12;
   }
 
   private String hash(String raw) {

@@ -26,6 +26,23 @@ public class JdbcAuthenticationStore implements AuthenticationStore {
     return t == null ? null : t.toInstant();
   }
 
+  @Override
+  public boolean isOperationalEmployee(UUID id) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists (
+          select 1 from ima_affiliations a
+          join ima_tenants t on t.id = a.tenant_id
+          join ima_identities i on i.id = a.identity_id
+          where i.id = ? and i.kind = 'PERSON' and t.status = 'ACTIVE'
+            and a.status = 'ACTIVE' and a.type = 'EMPLOYEE'
+        ) and not exists (
+          select 1 from ima_affiliations where identity_id = ? and status = 'ACTIVE' and type <> 'EMPLOYEE'
+        ) and not exists (
+          select 1 from authorization_identity_roles where identity_id = ? and active
+        )
+        """, Boolean.class, id, id, id));
+  }
+
   public Optional<Credential> credential(UUID id) {
     return jdbc
         .query(

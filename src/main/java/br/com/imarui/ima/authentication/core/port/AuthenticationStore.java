@@ -5,6 +5,8 @@ import java.time.*;
 import java.util.*;
 
 public interface AuthenticationStore {
+  boolean isOperationalEmployee(UUID id);
+
   Optional<Credential> credential(UUID id);
 
   void save(Credential c);
