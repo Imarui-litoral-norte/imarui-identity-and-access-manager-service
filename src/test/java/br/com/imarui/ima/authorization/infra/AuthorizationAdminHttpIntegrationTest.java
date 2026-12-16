@@ -58,6 +58,21 @@ class AuthorizationAdminHttpIntegrationTest extends IdentityIntegrationSupport {
     assertEquals(204,http("DELETE",API+"/scopes/"+id,json.writeValueAsString(change(2)),jwt).statusCode());
     assertEquals(1,jdbc.queryForObject("select count(*) from authorization_scopes__history where original_scope_id=?",Integer.class,id));
   }
+  @Test void assignmentCandidatesRespectPermissionAndScope() throws Exception {
+    var candidate=user();
+    var url=API+"/assignment-identities?scopeId=";
+    var jwt=liveToken(reviewer);
+    var response=http("GET",url+PLATFORM,null,jwt);
+    assertEquals(200,response.statusCode(),response.body());
+    assertTrue(response.body().contains(candidate.getId().value().toString()));
+    assertFalse(response.body().contains(reviewer.getId().value().toString()));
+    assertFalse(response.body().contains("@example.test"));
+    var scoped=http("GET",url+scope(),null,jwt);
+    assertEquals(200,scoped.statusCode(),scoped.body());
+    assertFalse(scoped.body().contains(candidate.getId().value().toString()));
+    assertEquals(403,http("GET",url+PLATFORM,null,liveToken(candidate)).statusCode());
+  }
+
   @Test void roleCrudLifecyclePermissionsAndVersionConflicts() throws Exception {
     var jwt=liveToken(reviewer);
     var response=http("POST",API+"/roles",json.writeValueAsString(new RoleCreate(name(),Role.Ownership.TENANT,null,tenant.getId().value(),Set.of(),REASON.reason(),UUID.randomUUID())),jwt);

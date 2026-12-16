@@ -13,6 +13,8 @@ import jakarta.validation.constraints.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -110,6 +112,13 @@ public class AuthorizationAdminController {
 
   @PostMapping("/assignments")
   public Assignment assign(@Valid @RequestBody Assign r) { return Assignment.from(roles.assign(r.identityId(),r.roleId(),r.scopeId(),reason(r.reason(),r.correlationId()))); }
+  @GetMapping("/assignment-identities")
+  public ResponseEntity<AuthorizationQueries.Page<AuthorizationQueries.AssignmentIdentity>> assignmentIdentities(
+      @RequestParam UUID scopeId,@RequestParam(defaultValue="") String q,
+      @RequestParam(defaultValue="0") int page) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.assignmentIdentities(scopeId,q,page));
+  }
+
   @GetMapping("/assignments")
   public AuthorizationQueries.Page<Assignment> assignments(@RequestParam UUID scopeId,@RequestParam(required=false) UUID identityId,
       @RequestParam(defaultValue="false") boolean inherited,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {

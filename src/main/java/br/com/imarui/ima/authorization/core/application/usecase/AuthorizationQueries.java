@@ -20,7 +20,45 @@ public class AuthorizationQueries {
       Role.Status status,long version,boolean available,boolean manageable) {}
   public record PermissionView(Long id,String code,String description,String module,String owner,String namespace,boolean deprecated,long version) {}
   public record EffectivePermission(String code,boolean allowed,String reason) {}
+  public record AssignmentIdentity(UUID id,String name,String nickname,String kind,String status) {}
+  private final org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
   private final AuthorizationPolicyRepository policies;
+
+  public Page<AssignmentIdentity> assignmentIdentities(UUID scope,String search,int page) {
+    if (page < 0 || page > 1000 || search.length() > 100)
+      throw new IllegalArgumentException("Invalid identity search.");
+    var state=policies.current();
+    var tree=new ScopeHierarchy(state.scopes());
+    var actor=actors.requireIdentityId();
+    guard.require(state,actor,"AUTHORIZATION_ASSIGNMENT_MANAGE",scope,tree);
+    var platform=AuthorizationScope.PLATFORM_ID.equals(scope);
+    var tenants=state.tenantScopes().entrySet().stream()
+        .filter(binding -> state.activeTenants().contains(binding.getKey()))
+        .filter(binding -> tree.active(binding.getValue()) && tree.covers(scope,binding.getValue()))
+        .map(Map.Entry::getKey).toList();
+    if (!platform && tenants.isEmpty()) return new Page<>(List.of(),0,page,20);
+    var args=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+        .addValue("actor",actor).addValue("search",search.strip()).addValue("offset",page*20);
+    String filter=platform ? "" : """
+        and exists (select 1 from ima_affiliations af where af.identity_id=i.id
+          and af.status='ACTIVE' and af.tenant_id in (:tenants))
+        """;
+    if (!platform) args.addValue("tenants",tenants);
+    String from="""
+        from ima_identities i
+        left join ima_person_identities p on p.id=i.id
+        left join ima_legal_entity_identities l on l.id=i.id
+        where i.id<>:actor and i.status in ('ACTIVE','PENDING')
+          and (strpos(lower(coalesce(p.full_name,l.legal_name,i.nickname)),lower(:search))>0
+            or strpos(lower(i.nickname),lower(:search))>0)
+        """ + filter;
+    var items=jdbc.query("""
+        select i.id,coalesce(p.full_name,l.legal_name,i.nickname) as name,i.nickname,i.kind,i.status
+        """ + from + " order by lower(coalesce(p.full_name,l.legal_name,i.nickname)),i.id limit 20 offset :offset",
+        args,(rs,row) -> new AssignmentIdentity(rs.getObject("id",UUID.class),rs.getString("name"),
+            rs.getString("nickname"),rs.getString("kind"),rs.getString("status")));
+    return new Page<>(items,jdbc.queryForObject("select count(*) " + from,args,Long.class),page,20);
+  }
   private final AuthorizationActor actors;
   private final AuthorizationMutationGuard guard;
   private final AuthorizationCatalog catalog;
