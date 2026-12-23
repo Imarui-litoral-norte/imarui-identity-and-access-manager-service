@@ -48,7 +48,7 @@ public class AuthenticationController {
       IdentityKind identityKind, @NotBlank @Size(max = 254) String identifier) {}
 
   public record Complete(
-      @NotBlank @Size(max = 256) String token, @NotBlank @Size(max = 72) String password) {
+      @NotBlank @Size(max = 256) String token, @NotBlank @Size(max = 72) String password, @Size(max = 254) String identifier) {
     @Override
     public String toString() {
       return "Complete[REDACTED]";
@@ -176,7 +176,7 @@ public class AuthenticationController {
   public void reset(@Valid @RequestBody Complete body, HttpServletRequest req) {
     secure(req);
     throttle("challenge", req.getRemoteAddr(), req, 30);
-    auth.complete(body.token(), body.password(), Purpose.PASSWORD_RESET);
+    auth.complete(body.token(), body.password(), Purpose.PASSWORD_RESET, body.identifier());
   }
 
   @PostMapping("/password")

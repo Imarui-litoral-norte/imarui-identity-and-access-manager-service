@@ -23,6 +23,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Validated
 public class AdminPasswordRecoveryController {
   private static final String EVENTS = "'PASSWORD_RECOVERY_REQUESTED','PASSWORD_RECOVERY_REQUESTED_NO_EMAIL'";
+  private static final String UNRESOLVED = """
+      not exists (select 1 from authentication_audit done
+        where done.identity_id=a.identity_id and done.id>a.id
+          and done.event in ('PASSWORD_RESET','PASSWORD_CHANGED'))
+      """;
   private final NamedParameterJdbcTemplate jdbc;
   private final AuthorizationActor actors;
   private final AuthorizationPolicyRepository policies;
@@ -30,7 +35,7 @@ public class AdminPasswordRecoveryController {
   private final AuthenticationUseCases authentication;
   private final EffectiveAuthorizationEvaluator evaluator = new EffectiveAuthorizationEvaluator();
 
-  public record RecoveryRequest(long id, UUID identityId, Instant requestedAt, boolean emailAvailable) {}
+  public record RecoveryRequest(long id, UUID identityId, Instant requestedAt, boolean emailAvailable, boolean awaitingCompletion) {}
   public record Issued(String token) {
     @Override public String toString() { return "Issued[REDACTED]"; }
   }
@@ -52,20 +57,24 @@ public class AdminPasswordRecoveryController {
           and f.status='ACTIVE' and f.tenant_id in (:tenants))
         """;
     var requests = jdbc.query("""
-        select a.id, a.identity_id, a.occurred_at, a.event from authentication_audit a
+        select a.id, a.identity_id, a.occurred_at, a.event,
+          exists (select 1 from authentication_challenges c where c.identity_id=a.identity_id
+            and c.purpose='PASSWORD_RESET' and c.created_at>=a.occurred_at
+            and c.consumed_at is null and c.expires_at>current_timestamp) as awaiting_completion
+        from authentication_audit a
         join ima_identities i on i.id=a.identity_id
-        where a.event in (%s)
+        where a.event in (%s) and %s
         %s order by a.id desc limit :size offset :offset
-        """.formatted(EVENTS, restrictions),
+        """.formatted(EVENTS, UNRESOLVED, restrictions),
         Map.of("tenants", ctx.tenants(), "size", size, "offset", (long) page * size),
         (rs, row) -> new RecoveryRequest(rs.getLong("id"), rs.getObject("identity_id", UUID.class),
-            rs.getTimestamp("occurred_at").toInstant(), rs.getString("event").equals("PASSWORD_RECOVERY_REQUESTED")));
+            rs.getTimestamp("occurred_at").toInstant(), rs.getString("event").equals("PASSWORD_RECOVERY_REQUESTED"), rs.getBoolean("awaiting_completion")));
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(requests);
   }
 
   @PostMapping("/authentication/admin/recovery-requests/{id}/issue")
   @Transactional
-  public ResponseEntity<Issued> issue(@PathVariable @Positive long id, @RequestParam UUID scopeId, HttpServletRequest request) {
+  public ResponseEntity<Issued> issue(@PathVariable @Positive long id, @RequestParam UUID scopeId, @RequestParam(defaultValue = "false") boolean provisional, HttpServletRequest request) {
     if (!request.isSecure()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "HTTPS required.");
     mutations.lock();
     var ctx = context(scopeId, "AUTHENTICATION_PASSWORD_RECOVERY_ISSUE");
@@ -88,8 +97,14 @@ public class AdminPasswordRecoveryController {
               AuthorizationScope.PLATFORM_ID, ctx.tree()).allowed())
         throw new AccessDeniedException("Identity recovery requires authority over the entire account.");
     }
+    jdbc.query("select id from ima_identities where id=:id for update",
+        Map.of("id", owner), (rs, row) -> rs.getObject(1, UUID.class));
+    var pending = jdbc.queryForObject("select exists(select 1 from authentication_audit a where a.id=:id and "
+        + UNRESOLVED + ")", Map.of("id", id), Boolean.class);
+    if (!Boolean.TRUE.equals(pending))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Recovery request already completed.");
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-        .body(new Issued(authentication.issueAdministrativeRecovery(actors.requireIdentityId(), owner, request.getRemoteAddr())));
+        .body(new Issued(authentication.issueAdministrativeRecovery(actors.requireIdentityId(), owner, request.getRemoteAddr(), provisional)));
   }
 
   private record Context(AuthorizationPolicyState state, ScopeHierarchy tree, boolean platform, List<UUID> tenants) {}

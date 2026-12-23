@@ -211,6 +211,20 @@ public class AuthenticationUseCases {
 
   @Transactional
   public String issueChallenge(UUID owner, Purpose purpose) {
+    return issueChallenge(owner, purpose, false);
+  }
+
+  private static final java.security.SecureRandom PROVISIONAL_RANDOM = new java.security.SecureRandom();
+  private static final String PROVISIONAL_SPECIAL = "!@#$%&*?";
+
+  private static String provisionalPassword() {
+    var value = new StringBuilder(10);
+    for (int i = 0; i < 5; i++) value.append((char) ('a' + PROVISIONAL_RANDOM.nextInt(26)));
+    for (int i = 0; i < 4; i++) value.append(PROVISIONAL_RANDOM.nextInt(10));
+    return value.append(PROVISIONAL_SPECIAL.charAt(PROVISIONAL_RANDOM.nextInt(PROVISIONAL_SPECIAL.length()))).toString();
+  }
+
+  private String issueChallenge(UUID owner, Purpose purpose, boolean provisional) {
     var i = identities.lock(owner).orElseThrow(AuthenticationFailure::new);
     if (i.nickname() == null
         || (purpose == Purpose.ACCOUNT_ACTIVATION
@@ -218,7 +232,7 @@ public class AuthenticationUseCases {
             : !i.active())) throw new AuthenticationFailure();
     var now = clock.instant();
     store.credential(owner);
-    String raw = random.generate();
+    String raw = provisional ? provisionalPassword() : random.generate();
     store.addChallenge(
         new AuthenticationChallenge(
             UUID.randomUUID(),
@@ -229,7 +243,7 @@ public class AuthenticationUseCases {
             now.plus(
                 purpose == Purpose.ACCOUNT_ACTIVATION
                     ? timeProperties.activationInvitationTtl()
-                    : timeProperties.passwordRecoveryRequestTtl()),
+                    : provisional ? Duration.ofMinutes(15) : timeProperties.passwordRecoveryRequestTtl()),
             null));
     store.audit(owner, "CHALLENGE_ISSUED", now);
     return raw;
@@ -251,19 +265,28 @@ public class AuthenticationUseCases {
   }
 
   @Transactional
-  public String issueAdministrativeRecovery(UUID actor, UUID owner, String origin) {
+  public String issueAdministrativeRecovery(UUID actor, UUID owner, String origin, boolean provisional) {
     access.requireIdentity(actor);
     identities.lock(owner).orElseThrow(AuthenticationFailure::new);
     store.consumePurpose(owner, Purpose.PASSWORD_RESET, clock.instant());
-    var token = issueChallenge(owner, Purpose.PASSWORD_RESET);
+    var token = issueChallenge(owner, Purpose.PASSWORD_RESET, provisional);
     store.audit(actor, owner, "ADMIN_PASSWORD_RECOVERY_ISSUED", "SUCCESS", origin, clock.instant());
     return token;
   }
 
   @Transactional
   public void complete(String raw, String password, Purpose purpose) {
-    String hash = hash(raw);
+    complete(raw, password, purpose, null);
+  }
+
+  @Transactional
+  public void complete(String raw, String password, Purpose purpose, String identifier) {
+    var provisional = purpose == Purpose.PASSWORD_RESET && raw != null && raw.matches("[a-z]{5}[0-9]{4}[!@#$%&*?]");
+    String hash = provisional ? hashes.hash(raw) : hash(raw);
     var initial = store.challenge(hash, false).orElseThrow(AuthenticationFailure::new);
+    if (provisional && (identifier == null || identities.resolve(null, identifier)
+        .filter(candidate -> candidate.id().equals(initial.identityId())).isEmpty()))
+      throw new AuthenticationFailure();
     var identity = identities.lock(initial.identityId()).orElseThrow(AuthenticationFailure::new);
     var c = store.credential(identity.id()).orElse(null);
     var challenge = store.challenge(hash, true).orElseThrow(AuthenticationFailure::new);
