@@ -196,6 +196,11 @@ public class AuthenticationUseCases {
         .resolve(kind, identifier)
         .ifPresent(
             i -> {
+              if (purpose == Purpose.PASSWORD_RESET && i.active()) {
+                store.audit(i.id(), i.email() == null
+                    ? "PASSWORD_RECOVERY_REQUESTED_NO_EMAIL" : "PASSWORD_RECOVERY_REQUESTED",
+                    clock.instant());
+              }
               if (i.email() != null
                   && ((purpose == Purpose.ACCOUNT_ACTIVATION
                           && i.status() == IdentityStatus.PENDING)
@@ -243,6 +248,16 @@ public class AuthenticationUseCases {
       store.audit(actor, target, "ADMIN_INVITATION", "DENIED", origin, clock.instant());
       throw failure;
     }
+  }
+
+  @Transactional
+  public String issueAdministrativeRecovery(UUID actor, UUID owner, String origin) {
+    access.requireIdentity(actor);
+    identities.lock(owner).orElseThrow(AuthenticationFailure::new);
+    store.consumePurpose(owner, Purpose.PASSWORD_RESET, clock.instant());
+    var token = issueChallenge(owner, Purpose.PASSWORD_RESET);
+    store.audit(actor, owner, "ADMIN_PASSWORD_RECOVERY_ISSUED", "SUCCESS", origin, clock.instant());
+    return token;
   }
 
   @Transactional
