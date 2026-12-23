@@ -118,8 +118,8 @@ public class AuthorizationAdminController {
   @GetMapping("/assignment-identities")
   public ResponseEntity<AuthorizationQueries.Page<AuthorizationQueries.AssignmentIdentity>> assignmentIdentities(
       @RequestParam UUID scopeId,@RequestParam(defaultValue="") String q,
-      @RequestParam(defaultValue="0") int page) {
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.assignmentIdentities(scopeId,q,page));
+      @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="false") boolean delegation) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.assignmentIdentities(scopeId,q,page,delegation));
   }
 
   @GetMapping("/assignments")

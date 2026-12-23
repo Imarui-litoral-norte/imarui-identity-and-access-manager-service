@@ -25,12 +25,16 @@ public class AuthorizationQueries {
   private final AuthorizationPolicyRepository policies;
 
   public Page<AssignmentIdentity> assignmentIdentities(UUID scope,String search,int page) {
+    return assignmentIdentities(scope,search,page,false);
+  }
+
+  public Page<AssignmentIdentity> assignmentIdentities(UUID scope,String search,int page,boolean delegation) {
     if (page < 0 || page > 1000 || search.length() > 100)
       throw new IllegalArgumentException("Invalid identity search.");
     var state=policies.current();
     var tree=new ScopeHierarchy(state.scopes());
     var actor=actors.requireIdentityId();
-    guard.require(state,actor,"AUTHORIZATION_ASSIGNMENT_MANAGE",scope,tree);
+    guard.require(state,actor,delegation ? "AUTHORIZATION_DELEGATION_MANAGE" : "AUTHORIZATION_ASSIGNMENT_MANAGE",scope,tree);
     var platform=AuthorizationScope.PLATFORM_ID.equals(scope);
     var tenants=state.tenantScopes().entrySet().stream()
         .filter(binding -> state.activeTenants().contains(binding.getKey()))
@@ -44,7 +48,18 @@ public class AuthorizationQueries {
           and af.status='ACTIVE' and af.tenant_id in (:tenants))
         """;
     if (!platform) args.addValue("tenants",tenants);
-    return searchIdentities("i.id<>:actor and i.status in ('ACTIVE','PENDING')" + filter, args, page);
+    String recipientFilter="i.id<>:actor and i.status in ('ACTIVE','PENDING')" + filter;
+    if (delegation) {
+      var term=search.strip();
+      if (term.matches("[0-9. -]+")) {
+        var cpf=term.replaceAll("[^0-9]","");
+        if (cpf.length()!=11) return new Page<>(List.of(),0,page,20);
+        args.addValue("cpf",cpf);
+        return searchIdentities(recipientFilter,args,page,"p.cpf=:cpf");
+      }
+      if (term.length()<2) return new Page<>(List.of(),0,page,20);
+    }
+    return searchIdentities(recipientFilter,args,page);
   }
 
   public Page<AssignmentIdentity> identityDirectory(String search,int page,UUID scope) {
@@ -73,13 +88,20 @@ public class AuthorizationQueries {
 
   private Page<AssignmentIdentity> searchIdentities(String filter,
       org.springframework.jdbc.core.namedparam.MapSqlParameterSource args,int page) {
+    return searchIdentities(filter,args,page,"""
+        (strpos(lower(coalesce(p.full_name,l.legal_name,i.nickname)),lower(:search))>0
+        or strpos(lower(i.nickname),lower(:search))>0)
+        """);
+  }
+
+  private Page<AssignmentIdentity> searchIdentities(String filter,
+      org.springframework.jdbc.core.namedparam.MapSqlParameterSource args,int page,String searchFilter) {
     String from="""
         from ima_identities i
         left join ima_person_identities p on p.id=i.id
         left join ima_legal_entity_identities l on l.id=i.id
-        where (strpos(lower(coalesce(p.full_name,l.legal_name,i.nickname)),lower(:search))>0
-            or strpos(lower(i.nickname),lower(:search))>0)
-        """ + " and " + filter;
+        where
+        """ + searchFilter + " and " + filter;
     var items=jdbc.query("""
         select i.id,coalesce(p.full_name,l.legal_name,i.nickname) as name,i.nickname,i.kind,i.status
         """ + from + " order by lower(coalesce(p.full_name,l.legal_name,i.nickname)),i.id limit 20 offset :offset",

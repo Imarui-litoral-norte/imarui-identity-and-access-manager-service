@@ -84,7 +84,9 @@ public class IdentityController {
         IdentityResult result = getIdentityUseCase.execute(command);
 
         return ResponseEntity.ok(
-                IdentityResponse.from(result)
+                IdentityResponse.from(result,
+                        result.kind() == br.com.imarui.ima.identity.core.domain.enums.identity.IdentityKind.PERSON
+                                ? getIdentityUseCase.employeeLinks(IdentityId.from(identityId)) : java.util.List.of())
         );
     }
 }

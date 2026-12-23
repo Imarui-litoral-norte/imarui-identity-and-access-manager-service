@@ -3,7 +3,9 @@ package br.com.imarui.ima.identity.api.dto.identity.response;
 import br.com.imarui.ima.identity.core.application.result.identity.IdentityResult;
 import br.com.imarui.ima.identity.core.domain.enums.identity.IdentityKind;
 import br.com.imarui.ima.identity.core.domain.enums.identity.IdentityStatus;
+import br.com.imarui.ima.identity.core.application.usecase.identity.GetIdentityUseCase.EmployeeLink;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record IdentityResponse(
@@ -51,9 +53,14 @@ public record IdentityResponse(
             description = "Dados específicos do tipo; não inclui credenciais.",
             accessMode = io.swagger.v3.oas.annotations.media.Schema.AccessMode.READ_ONLY,
             requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED)
-        IdentityDetailsResponse details) {
+        IdentityDetailsResponse details,
+    List<EmployeeLink> employeeLinks) {
 
   public static IdentityResponse from(IdentityResult result) {
+    return from(result, List.of());
+  }
+
+  public static IdentityResponse from(IdentityResult result, List<EmployeeLink> employeeLinks) {
     return new IdentityResponse(
         result.id(),
         result.nickname(),
@@ -64,6 +71,6 @@ public record IdentityResponse(
         result.updatedAt(),
         result.activatedAt(),
         result.disabledAt(),
-        IdentityDetailsResponse.from(result.details()));
+        IdentityDetailsResponse.from(result.details()), employeeLinks);
   }
 }

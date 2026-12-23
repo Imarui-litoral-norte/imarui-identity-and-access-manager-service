@@ -6,6 +6,7 @@ import br.com.imarui.ima.identity.core.application.result.identity.IdentityResul
 import br.com.imarui.ima.identity.core.domain.model.identity.Identity;
 import br.com.imarui.ima.identity.core.domain.model.identity.IdentityId;
 import br.com.imarui.ima.identity.core.repository.IdentityRepository;
+import br.com.imarui.ima.identity.core.repository.TenantRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +25,9 @@ public class GetIdentityUseCase {
 
     private final IdentityRepository identityRepository;
     private final AffiliationRepository affiliations;
+    private final TenantRepository tenants;
 
-    public record EmployeeLink(UUID tenantId, String matricula, boolean active) {}
+    public record EmployeeLink(UUID tenantId, String matricula, boolean active, String tenantName) {}
 
     @Transactional(readOnly = true)
     public List<EmployeeLink> employeeLinks(IdentityId identityId) {
@@ -33,7 +35,8 @@ public class GetIdentityUseCase {
         return affiliations.findByIdentityId(identityId).stream()
                 .filter(EmployeeAffiliation.class::isInstance)
                 .map(EmployeeAffiliation.class::cast)
-                .map(link -> new EmployeeLink(link.getTenantId().value(), link.getRegistration().value(), link.isActive()))
+                .map(link -> new EmployeeLink(link.getTenantId().value(), link.getRegistration().value(), link.isActive(),
+                        tenants.findById(link.getTenantId()).map(tenant -> tenant.getName().value()).orElse(null)))
                 .toList();
     }
 
