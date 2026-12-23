@@ -61,7 +61,7 @@ public class AuthorizationAdminController {
   @Operation(summary="Create an administrative Scope without creating a Tenant")
   public Scope createScope(@Valid @RequestBody ScopeCreate r) { return Scope.from(scopes.create(r.code(),r.name(),r.parentId(),reason(r.reason(),r.correlationId()))); }
   @GetMapping("/scopes")
-  public AuthorizationQueries.Page<Scope> scopes(@RequestParam UUID scopeId,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+  public AuthorizationQueries.Page<Scope> scopes(@RequestParam(required=false) UUID scopeId,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
     return map(queries.scopes(scopeId,page,size),Scope::from);
   }
   @GetMapping("/scopes/{id}") public Scope scope(@PathVariable UUID id) { return Scope.from(queries.scope(id)); }

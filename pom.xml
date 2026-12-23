@@ -27,6 +27,7 @@
 		<url/>
 	</scm>
 	<properties>
+        <iiam.build.directory>${project.basedir}/target</iiam.build.directory>
 		<java.version>17</java.version>
 		<jjwt.version>0.13.0</jjwt.version>
 		<springdoc-openapi.version>3.0.3</springdoc-openapi.version>
@@ -165,6 +166,7 @@
     </dependencies>
 
 	<build>
+        <directory>${iiam.build.directory}</directory>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

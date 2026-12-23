@@ -132,6 +132,30 @@ class AuthorizationAdministrationIntegrationTest extends IdentityIntegrationSupp
     assertThrows(SecurityException.class,() -> rules.delegate(recipient.getId().value(),"IDENTITY_READ",scope(),false,REASON));
   }
 
+  @Test void currentUserEndpointsReturnOnlyTheAuthenticatedIdentityAndItsScopes() throws Exception {
+    var caller=user();
+    var tenantScope=scope();
+    operator(caller,tenantScope,Set.of("AUTHORIZATION_AUDIT_READ"));
+    var token=accessToken(caller);
+    var mapper=new tools.jackson.databind.json.JsonMapper();
+    var endpoints=Map.of("identity","/api/v1/identity/me",
+        "authentication","/authentication/me","authorization","/api/v1/authorization/me");
+    var aggregate=http("GET","/api/v1/me",null,token);
+    assertEquals(200,aggregate.statusCode());
+    var current=mapper.readTree(aggregate.body());
+    for (var endpoint:endpoints.entrySet()) {
+      assertEquals(401,http("GET",endpoint.getValue(),null,null).statusCode());
+      var response=http("GET",endpoint.getValue(),null,token);
+      assertEquals(200,response.statusCode());
+      assertEquals(current.get(endpoint.getKey()),mapper.readTree(response.body()));
+    }
+    assertEquals(401,http("GET","/api/v1/me",null,null).statusCode());
+    assertEquals(caller.getId().value().toString(),current.path("identity").path("id").asText());
+    var contexts=current.path("authorization").path("scopes");
+    assertEquals(1,contexts.size());
+    assertEquals(tenantScope.toString(),contexts.get(0).path("id").asText());
+  }
+
   @Test void bulkDelegationChecksEveryPermissionAndCanBeRetried() {
     var manager=user();
     var recipient=user().getId().value();

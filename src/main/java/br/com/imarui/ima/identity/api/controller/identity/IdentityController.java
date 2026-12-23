@@ -1,5 +1,6 @@
 package br.com.imarui.ima.identity.api.controller.identity;
 
+import br.com.imarui.ima.authorization.core.application.usecase.AuthorizationQueries;
 import br.com.imarui.ima.identity.api.dto.identity.response.IdentityResponse;
 import br.com.imarui.ima.identity.core.application.command.identity.GetIdentityUseCaseCommand;
 import br.com.imarui.ima.identity.core.application.result.identity.IdentityResult;
@@ -31,6 +32,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class IdentityController {
 
     private final GetIdentityUseCase getIdentityUseCase;
+
+    private final AuthorizationQueries authorizationQueries;
+
+    @GetMapping
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('IDENTITY_READ')")
+    public ResponseEntity<AuthorizationQueries.Page<AuthorizationQueries.AssignmentIdentity>> directory(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "") String q,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) UUID scopeId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(authorizationQueries.identityDirectory(q,page,scopeId));
+    }
 
     public record CpfLookup(@NotBlank @Size(max = 14) String cpf) {}
     public record IdentityReference(UUID identityId) {}

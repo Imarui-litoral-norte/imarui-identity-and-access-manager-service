@@ -14,6 +14,11 @@ import org.springframework.web.bind.annotation.*;
 public class OwnAuthorizationController {
   private final AuthorizationQueries queries;
 
+  @GetMapping
+  public ResponseEntity<AuthorizationQueries.OwnAuthorization> me() {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.ownAuthorization());
+  }
+
   @GetMapping("/permission")
   public ResponseEntity<Map<String, Boolean>> permission(@RequestParam UUID tenantId,
       @RequestParam String code) {

@@ -190,6 +190,13 @@ public class AuthenticationController {
         UUID.fromString(jwt.getSubject()), body.currentPassword(), body.newPassword());
   }
 
+  @GetMapping("/me")
+  public ResponseEntity<br.com.imarui.ima.authentication.api.http.CurrentAuthentication> me(
+      @AuthenticationPrincipal Jwt jwt) {
+    return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(br.com.imarui.ima.authentication.api.http.CurrentAuthentication.from(jwt));
+  }
+
   @GetMapping("/sessions")
   @io.swagger.v3.oas.annotations.Operation(
       summary = "Listar próprias sessões",

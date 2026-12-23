@@ -44,14 +44,42 @@ public class AuthorizationQueries {
           and af.status='ACTIVE' and af.tenant_id in (:tenants))
         """;
     if (!platform) args.addValue("tenants",tenants);
+    return searchIdentities("i.id<>:actor and i.status in ('ACTIVE','PENDING')" + filter, args, page);
+  }
+
+  public Page<AssignmentIdentity> identityDirectory(String search,int page,UUID scope) {
+    if (page < 0 || page > 1000 || search.length() > 100)
+      throw new IllegalArgumentException("Invalid identity search.");
+    var state=policies.current();
+    guard.require(state,actors.requireIdentityId(),"IDENTITY_READ",AuthorizationScope.PLATFORM_ID);
+    var args=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+        .addValue("search",search.strip()).addValue("offset",page*20);
+    if (scope==null || AuthorizationScope.PLATFORM_ID.equals(scope))
+      return searchIdentities("true",args,page);
+
+    var tree=new ScopeHierarchy(state.scopes());
+    guard.require(state,actors.requireIdentityId(),"IDENTITY_READ",scope,tree);
+    var tenants=state.tenantScopes().entrySet().stream()
+        .filter(binding -> state.activeTenants().contains(binding.getKey()))
+        .filter(binding -> tree.active(binding.getValue()) && tree.covers(scope,binding.getValue()))
+        .map(Map.Entry::getKey).toList();
+    if (tenants.isEmpty()) return new Page<>(List.of(),0,page,20);
+    args.addValue("tenants",tenants);
+    return searchIdentities("""
+        exists (select 1 from ima_affiliations af where af.identity_id=i.id
+          and af.status='ACTIVE' and af.tenant_id in (:tenants))
+        """,args,page);
+  }
+
+  private Page<AssignmentIdentity> searchIdentities(String filter,
+      org.springframework.jdbc.core.namedparam.MapSqlParameterSource args,int page) {
     String from="""
         from ima_identities i
         left join ima_person_identities p on p.id=i.id
         left join ima_legal_entity_identities l on l.id=i.id
-        where i.id<>:actor and i.status in ('ACTIVE','PENDING')
-          and (strpos(lower(coalesce(p.full_name,l.legal_name,i.nickname)),lower(:search))>0
+        where (strpos(lower(coalesce(p.full_name,l.legal_name,i.nickname)),lower(:search))>0
             or strpos(lower(i.nickname),lower(:search))>0)
-        """ + filter;
+        """ + " and " + filter;
     var items=jdbc.query("""
         select i.id,coalesce(p.full_name,l.legal_name,i.nickname) as name,i.nickname,i.kind,i.status
         """ + from + " order by lower(coalesce(p.full_name,l.legal_name,i.nickname)),i.id limit 20 offset :offset",
@@ -66,9 +94,39 @@ public class AuthorizationQueries {
   private final SecurityAuditEvents events;
   private final EffectiveAuthorizationEvaluator evaluator=new EffectiveAuthorizationEvaluator();
 
+  public record OwnScope(UUID id, String name) {}
+  public record OwnAuthorization(List<String> permissions, List<OwnScope> scopes) {}
+
+  public OwnAuthorization ownAuthorization() {
+    var state = policies.current();
+    var actor = actors.requireIdentityId();
+    var tree = new ScopeHierarchy(state.scopes());
+    var permissions = state.deprecatedPermissions().keySet().stream()
+        .filter(code -> evaluator.evaluate(state, actor, code, AuthorizationScope.PLATFORM_ID, tree).allowed())
+        .sorted().toList();
+    var scopes = selectableScopes(state, actor, tree).stream()
+        .map(scope -> new OwnScope(scope.id(), scope.name())).toList();
+    return new OwnAuthorization(permissions, scopes);
+  }
+
+  private List<AuthorizationScope> selectableScopes(AuthorizationPolicyState state, UUID actor, ScopeHierarchy tree) {
+    var unavailableTenantScopes = state.tenantScopes().entrySet().stream()
+        .filter(binding -> !state.activeTenants().contains(binding.getKey()))
+        .map(Map.Entry::getValue).collect(java.util.stream.Collectors.toSet());
+    return state.scopes().stream()
+        .filter(scope -> tree.ancestors(scope.id()).stream()
+            .noneMatch(ancestor -> unavailableTenantScopes.contains(ancestor.id())))
+        .filter(scope -> evaluator.evaluate(state, actor, "AUTHORIZATION_AUDIT_READ", scope.id(), tree).allowed())
+        .sorted(Comparator.comparing(AuthorizationScope::code)).toList();
+  }
+
   public Page<AuthorizationScope> scopes(UUID scope,int page,int size) {
-    var state=state(scope); var tree=new ScopeHierarchy(state.scopes()); var actor=actors.requireIdentityId();
-    return page(tree.descendants(scope).stream().filter(s -> evaluator.evaluate(state,actor,"AUTHORIZATION_AUDIT_READ",s.id(),tree).allowed())
+    var state=scope==null ? policies.current() : state(scope);
+    var tree=new ScopeHierarchy(state.scopes());
+    var actor=actors.requireIdentityId();
+    if (scope==null) return page(selectableScopes(state,actor,tree),page,size);
+    return page(tree.descendants(scope).stream()
+        .filter(s -> evaluator.evaluate(state,actor,"AUTHORIZATION_AUDIT_READ",s.id(),tree).allowed())
         .sorted(Comparator.comparing(AuthorizationScope::code)).toList(),page,size);
   }
   public AuthorizationScope scope(UUID id) {
