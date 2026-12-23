@@ -153,6 +153,7 @@ public class IdentityApiSecurityConfiguration {
             !Set.of("GET", "HEAD", "OPTIONS", "TRACE").contains(req.getMethod())
                 && Set.of(
                         "/authentication/login",
+                        "/authentication/login/password-change",
                         "/authentication/refresh",
                         "/authentication/logout")
                     .contains(req.getRequestURI());
@@ -170,6 +171,7 @@ public class IdentityApiSecurityConfiguration {
                         HttpMethod.POST,
                         "/api/v1/identity-applications/users",
                         "/api/v1/identity-applications/services",
+                        "/authentication/login/password-change",
                         "/authentication/login",
                         "/authentication/refresh",
                         "/authentication/logout",

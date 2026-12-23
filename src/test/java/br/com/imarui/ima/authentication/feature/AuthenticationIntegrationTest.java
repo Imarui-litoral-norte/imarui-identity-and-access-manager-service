@@ -102,6 +102,44 @@ class AuthenticationIntegrationTest extends IdentityIntegrationSupport {
   }
 
   @Test
+  void provisionalLoginIssuesSessionOnlyAfterPasswordChange() throws Exception {
+    var identity = pending(IdentityKind.PERSON, "provisional-login");
+    complete(identity);
+    var owner = identity.getId().value();
+    var provisional = authentication.issueAdministrativeRecovery(owner, owner, "integration", true);
+    var csrf = http("GET", "/authentication/csrf", null, null);
+    String cookie = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+    String proof = json.readTree(csrf.body()).path("token").asText();
+
+    var first = browser("/authentication/login",
+        json.writeValueAsString(Map.of("identifier", "provisional-login", "password", provisional)),
+        cookie, proof);
+    assertEquals(200, first.statusCode());
+    var required = json.readTree(first.body());
+    assertTrue(required.path("passwordChangeRequired").asBoolean());
+    assertFalse(required.has("accessToken"));
+    assertTrue(first.headers().allValues("Set-Cookie").stream()
+        .noneMatch(value -> value.startsWith("IIAM_REFRESH=")));
+    assertTrue(authenticationStore.sessions(owner).isEmpty());
+    String challenge = required.path("challengeToken").asText();
+    assertThrows(AuthenticationFailure.class,
+        () -> authentication.complete(challenge, PASSWORD, Purpose.PASSWORD_RESET));
+
+    String newPassword = "Replacement login password 123!";
+    String completion = json.writeValueAsString(Map.of("token", challenge, "password", newPassword));
+    var completed = browser("/authentication/login/password-change", completion, cookie, proof);
+    assertEquals(200, completed.statusCode());
+    assertTrue(json.readTree(completed.body()).hasNonNull("accessToken"));
+    assertTrue(completed.headers().allValues("Set-Cookie").stream()
+        .anyMatch(value -> value.startsWith("IIAM_REFRESH=")));
+    assertEquals(1, authenticationStore.sessions(owner).size());
+    assertEquals(401, browser("/authentication/login/password-change", completion, cookie, proof)
+        .statusCode());
+    assertTrue(authentication.beginPasswordChange(null, "provisional-login", provisional).isEmpty());
+    assertNotNull(authentication.login(null, "provisional-login", newPassword).accessToken());
+  }
+
+  @Test
   void nicknameIsGloballyUniqueAcrossKinds() {
     pending(IdentityKind.PERSON,"same-global-login");
     var duplicate=service("different@example.test"); duplicate.assignNickname("SAME-GLOBAL-LOGIN");

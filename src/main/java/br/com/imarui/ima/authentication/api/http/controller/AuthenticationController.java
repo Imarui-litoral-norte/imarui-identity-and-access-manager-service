@@ -88,10 +88,22 @@ public class AuthenticationController {
           "Kind explícito; PERSON nickname/CPF, LEGAL_ENTITY nickname/CNPJ, SERVICE nickname."
               + " Apelido, CPF, CNPJ ou e-mail resolvem uma única Identity sem informar o tipo. Access JWT 900s; refresh somente em cookie HttpOnly Secure."
               + " Requer X-XSRF-TOKEN.")
-  public ResponseEntity<Access> login(@Valid @RequestBody Login body, HttpServletRequest request) {
+  public ResponseEntity<?> login(@Valid @RequestBody Login body, HttpServletRequest request) {
     secure(request);
     throttle("login", normalize(body.identifier()), request, 30);
+    var required = auth.beginPasswordChange(body.identityKind(), body.identifier(), body.password());
+    if (required.isPresent())
+      return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+          .body(required.get());
     return response(auth.login(body.identityKind(), body.identifier(), body.password()));
+  }
+
+  @PostMapping("/login/password-change")
+  public ResponseEntity<Access> finishPasswordChange(
+      @Valid @RequestBody Complete body, HttpServletRequest request) {
+    secure(request);
+    throttle("challenge", request.getRemoteAddr(), request, 30);
+    return response(auth.finishPasswordChange(body.token(), body.password()));
   }
 
   @PostMapping("/refresh")

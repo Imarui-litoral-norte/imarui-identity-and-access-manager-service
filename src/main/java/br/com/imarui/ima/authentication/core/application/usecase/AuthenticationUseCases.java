@@ -74,6 +74,49 @@ public class AuthenticationUseCases {
     return issued;
   }
 
+  public record PasswordChangeRequired(boolean passwordChangeRequired, String challengeToken,
+      Instant expiresAt) {
+    @Override
+    public String toString() {
+      return "PasswordChangeRequired[REDACTED]";
+    }
+  }
+
+  @Transactional
+  public java.util.Optional<PasswordChangeRequired> beginPasswordChange(
+      IdentityKind kind, String identifier, String password) {
+    if (!isProvisional(password)) return java.util.Optional.empty();
+    var candidate = identities.resolve(kind, identifier).orElse(null);
+    if (candidate == null) return java.util.Optional.empty();
+
+    var identity = identities.lock(candidate.id()).orElseThrow(AuthenticationFailure::new);
+    if (!identity.active() || identity.nickname() == null
+        || identities.resolve(kind, identifier).filter(current -> current.id().equals(identity.id())).isEmpty())
+      return java.util.Optional.empty();
+
+    var now = clock.instant();
+    var provisional = store.challenge(hashes.hash(password), false).orElse(null);
+    if (provisional == null || !identity.id().equals(provisional.identityId())
+        || !provisional.valid(Purpose.PASSWORD_RESET, now)
+        || !identities.valid(identity.id(), provisional.createdAt(), null))
+      return java.util.Optional.empty();
+
+    String token = random.generate();
+    store.consumePurpose(identity.id(), Purpose.PASSWORD_RESET, now);
+    store.addChallenge(new AuthenticationChallenge(UUID.randomUUID(), identity.id(), Purpose.PASSWORD_RESET,
+        loginChallengeHash(token), now, provisional.expiresAt(), null));
+    return java.util.Optional.of(new PasswordChangeRequired(true, token, provisional.expiresAt()));
+  }
+
+  @Transactional
+  public Issued finishPasswordChange(String token, String password) {
+    var owner = completeChallenge(loginChallengeHash(token), password, Purpose.PASSWORD_RESET, null);
+    var now = clock.instant();
+    var issued = issue(store.createSession(owner, now), now);
+    store.audit(owner, "LOGIN_SUCCESS", now);
+    return issued;
+  }
+
   private Issued issue(Session session, Instant now) {
     String raw = random.generate();
     var token =
@@ -281,13 +324,18 @@ public class AuthenticationUseCases {
 
   @Transactional
   public void complete(String raw, String password, Purpose purpose, String identifier) {
-    var provisional = purpose == Purpose.PASSWORD_RESET && raw != null && raw.matches("[a-z]{5}[0-9]{4}[!@#$%&*?]");
-    String hash = provisional ? hashes.hash(raw) : hash(raw);
+    boolean provisional = purpose == Purpose.PASSWORD_RESET && isProvisional(raw);
+    if (provisional && identifier == null) throw new AuthenticationFailure();
+    completeChallenge(provisional ? hashes.hash(raw) : hash(raw), password, purpose,
+        provisional ? identifier : null);
+  }
+
+  private UUID completeChallenge(String hash, String password, Purpose purpose, String identifier) {
     var initial = store.challenge(hash, false).orElseThrow(AuthenticationFailure::new);
-    if (provisional && (identifier == null || identities.resolve(null, identifier)
-        .filter(candidate -> candidate.id().equals(initial.identityId())).isEmpty()))
-      throw new AuthenticationFailure();
     var identity = identities.lock(initial.identityId()).orElseThrow(AuthenticationFailure::new);
+    if (identifier != null && identities.resolve(null, identifier)
+        .filter(candidate -> candidate.id().equals(identity.id())).isEmpty())
+      throw new AuthenticationFailure();
     var c = store.credential(identity.id()).orElse(null);
     var challenge = store.challenge(hash, true).orElseThrow(AuthenticationFailure::new);
     var now = clock.instant();
@@ -307,6 +355,7 @@ public class AuthenticationUseCases {
         identity.id(),
         purpose == Purpose.ACCOUNT_ACTIVATION ? "FIRST_ACCESS_COMPLETED" : "PASSWORD_RESET",
         now);
+    return identity.id();
   }
 
   @Transactional(noRollbackFor = AuthenticationFailure.class)
@@ -324,6 +373,7 @@ public class AuthenticationUseCases {
     validateNewPassword(owner, next);
     store.save(c.password(passwords.hash(next), now));
     store.revoke(owner, now);
+    store.consumePurpose(owner, Purpose.PASSWORD_RESET, now);
     store.audit(owner, "PASSWORD_CHANGED", now);
   }
 
@@ -333,6 +383,14 @@ public class AuthenticationUseCases {
 
   private static boolean shortPassword(String password) {
     return password != null && password.codePointCount(0, password.length()) < 12;
+  }
+
+  private static boolean isProvisional(String raw) {
+    return raw != null && raw.matches("[a-z]{5}[0-9]{4}[!@#$%&*?]");
+  }
+
+  private String loginChallengeHash(String raw) {
+    return hashes.hash("login-password-change:" + hash(raw));
   }
 
   private String hash(String raw) {
