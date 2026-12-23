@@ -44,7 +44,10 @@ public class AdminPasswordRecoveryController {
     var ctx = context(scopeId, "AUTHENTICATION_PASSWORD_RECOVERY_READ");
     if (!ctx.platform() && ctx.tenants().isEmpty())
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(List.of());
-    var restrictions = ctx.platform() ? "" : """
+    var restrictions = ctx.platform() ? """
+        and not exists (select 1 from ima_affiliations f where f.identity_id=a.identity_id
+          and f.status='ACTIVE')
+        """ : """
         and exists (select 1 from ima_affiliations f where f.identity_id=a.identity_id
           and f.status='ACTIVE' and f.tenant_id in (:tenants))
         """;
@@ -69,14 +72,20 @@ public class AdminPasswordRecoveryController {
     var owner = jdbc.query("select identity_id from authentication_audit where id=:id and event in (" + EVENTS + ")",
         Map.of("id", id), (rs, row) -> rs.getObject(1, UUID.class)).stream().findFirst()
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    var affiliations = jdbc.query("select tenant_id from ima_affiliations where identity_id=:owner and status='ACTIVE'",
+        Map.of("owner", owner), (rs, row) -> rs.getObject(1, UUID.class));
+    if (ctx.platform() && !affiliations.isEmpty())
+      throw new AccessDeniedException("The request belongs to a company context.");
     if (!ctx.platform()) {
-      var affiliations = jdbc.query("select tenant_id from ima_affiliations where identity_id=:owner and status='ACTIVE'",
-          Map.of("owner", owner), (rs, row) -> rs.getObject(1, UUID.class));
       var outside = ctx.state().assignments().stream().anyMatch(a -> a.active() && a.identityId().equals(owner)
           && !ctx.tree().covers(scopeId, a.scopeId()));
       outside |= ctx.state().delegations().stream().anyMatch(d -> d.active() && d.identityId().equals(owner)
           && !ctx.tree().covers(scopeId, d.scopeId()));
-      if (affiliations.isEmpty() || !ctx.tenants().containsAll(affiliations) || outside)
+      if (affiliations.stream().noneMatch(ctx.tenants()::contains))
+        throw new AccessDeniedException("The request does not belong to this company context.");
+      if ((outside || !ctx.tenants().containsAll(affiliations))
+          && !evaluator.evaluate(ctx.state(), actors.requireIdentityId(), "AUTHENTICATION_PASSWORD_RECOVERY_ISSUE",
+              AuthorizationScope.PLATFORM_ID, ctx.tree()).allowed())
         throw new AccessDeniedException("Identity recovery requires authority over the entire account.");
     }
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -92,7 +101,7 @@ public class AdminPasswordRecoveryController {
     if (!evaluator.evaluate(state, actor, permission, scope, tree).allowed())
       throw new AccessDeniedException("Recovery operation denied in this scope.");
     var tenants = state.tenantScopes().entrySet().stream()
-        .filter(binding -> tree.covers(scope, binding.getValue()))
+        .filter(binding -> scope.equals(binding.getValue()))
         .filter(binding -> evaluator.evaluate(state, actor, permission, binding.getValue(), tree).allowed())
         .map(Map.Entry::getKey).toList();
     return new Context(state, tree, AuthorizationScope.PLATFORM_ID.equals(scope), tenants);
