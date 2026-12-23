@@ -1,6 +1,7 @@
 package br.com.imarui.ima.authorization.api.http;
 
 import br.com.imarui.ima.authorization.core.domain.model.*;
+import br.com.imarui.ima.authorization.core.application.usecase.AuthorizationQueries;
 import br.com.imarui.ima.authorization.core.application.usecase.AuthorizationQueries.Page;
 import java.time.Instant;
 import java.util.*;
@@ -8,8 +9,14 @@ import java.util.function.Function;
 
 public final class AuthorizationResponses {
   private AuthorizationResponses() {}
-  public record Scope(UUID id,String code,String name,AuthorizationScope.Status status,UUID parentId,Instant createdAt,Instant updatedAt,long version) {
-    public static Scope from(AuthorizationScope s) { return new Scope(s.id(),s.code(),s.name(),s.status(),s.parentId(),s.createdAt(),s.updatedAt(),s.version()); }
+  public record Scope(UUID id,String code,String name,AuthorizationScope.Status status,UUID parentId,String parentName,Instant createdAt,Instant updatedAt,long version) {
+    public static Scope from(AuthorizationScope s) { return from(s, null); }
+    public static Scope from(AuthorizationQueries.ScopeView view) {
+      return from(view.scope(), view.parentName());
+    }
+    private static Scope from(AuthorizationScope s, String parentName) {
+      return new Scope(s.id(),s.code(),s.name(),s.status(),s.parentId(),parentName,s.createdAt(),s.updatedAt(),s.version());
+    }
   }
   public record RoleResponse(Long id,String name,Role.Ownership ownership,UUID ownerScopeId,UUID ownerTenantId,Role.Status status,Instant createdAt,Instant updatedAt,long version) {
     public static RoleResponse from(Role r) { return new RoleResponse(r.id(),r.name(),r.ownership(),r.ownerScopeId(),r.ownerTenantId(),r.status(),r.createdAt(),r.updatedAt(),r.version()); }

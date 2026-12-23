@@ -142,21 +142,38 @@ public class AuthorizationQueries {
         .sorted(Comparator.comparing(AuthorizationScope::code)).toList();
   }
 
-  public Page<AuthorizationScope> scopes(UUID scope,int page,int size) {
+  public record ScopeView(AuthorizationScope scope, String parentName) {}
+
+  public Page<ScopeView> scopes(UUID scope,int page,int size) {
     var state=scope==null ? policies.current() : state(scope);
     var tree=new ScopeHierarchy(state.scopes());
     var actor=actors.requireIdentityId();
-    if (scope==null) return page(selectableScopes(state,actor,tree),page,size);
-    return page(tree.descendants(scope).stream()
+    var visible = scope==null ? selectableScopes(state,actor,tree) : tree.descendants(scope).stream()
         .filter(s -> evaluator.evaluate(state,actor,"AUTHORIZATION_AUDIT_READ",s.id(),tree).allowed())
-        .sorted(Comparator.comparing(AuthorizationScope::code)).toList(),page,size);
+        .sorted(Comparator.comparing(AuthorizationScope::code)).toList();
+    return withParentNames(page(visible,page,size),tree);
   }
-  public AuthorizationScope scope(UUID id) {
-    var state=state(id); return state.scopes().stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow();
+
+  public ScopeView scope(UUID id) {
+    var state=state(id);
+    var tree=new ScopeHierarchy(state.scopes());
+    return withParentName(tree.ancestors(id).get(0),tree);
   }
-  public Page<AuthorizationScope> ancestors(UUID scope,int page,int size) {
-    var state=state(scope); return page(new ScopeHierarchy(state.scopes()).ancestors(scope),page,size);
+
+  public Page<ScopeView> ancestors(UUID scope,int page,int size) {
+    var tree=new ScopeHierarchy(state(scope).scopes());
+    return withParentNames(page(tree.ancestors(scope),page,size),tree);
   }
+
+  private Page<ScopeView> withParentNames(Page<AuthorizationScope> scopes, ScopeHierarchy tree) {
+    return new Page<>(scopes.items().stream().map(scope -> withParentName(scope,tree)).toList(),
+        scopes.total(),scopes.page(),scopes.size());
+  }
+
+  private ScopeView withParentName(AuthorizationScope scope, ScopeHierarchy tree) {
+    return new ScopeView(scope,scope.parentId()==null ? null : tree.ancestors(scope.parentId()).get(0).name());
+  }
+
   public Page<RoleView> roles(UUID scope,Role.Ownership ownership,Role.Status status,boolean available,int page,int size) {
     var state=state(scope); var tree=new ScopeHierarchy(state.scopes()); var actor=actors.requireIdentityId();
     var list=state.roles().values().stream().filter(r -> ownership==null || r.ownership()==ownership)
