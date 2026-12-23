@@ -75,7 +75,7 @@ public class AuthenticationUseCases {
   }
 
   public record PasswordChangeRequired(boolean passwordChangeRequired, String challengeToken,
-      Instant expiresAt) {
+      Instant expiresAt, int minimumPasswordLength) {
     @Override
     public String toString() {
       return "PasswordChangeRequired[REDACTED]";
@@ -105,7 +105,8 @@ public class AuthenticationUseCases {
     store.consumePurpose(identity.id(), Purpose.PASSWORD_RESET, now);
     store.addChallenge(new AuthenticationChallenge(UUID.randomUUID(), identity.id(), Purpose.PASSWORD_RESET,
         loginChallengeHash(token), now, provisional.expiresAt(), null));
-    return java.util.Optional.of(new PasswordChangeRequired(true, token, provisional.expiresAt()));
+    return java.util.Optional.of(new PasswordChangeRequired(true, token, provisional.expiresAt(),
+        Credential.minimumPasswordLength(store.isOperationalEmployee(identity.id()))));
   }
 
   @Transactional

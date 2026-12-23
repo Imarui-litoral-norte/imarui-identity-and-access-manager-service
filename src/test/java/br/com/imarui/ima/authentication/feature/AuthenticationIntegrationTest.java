@@ -119,12 +119,20 @@ class AuthenticationIntegrationTest extends IdentityIntegrationSupport {
     var required = json.readTree(first.body());
     assertTrue(required.path("passwordChangeRequired").asBoolean());
     assertFalse(required.has("accessToken"));
+    assertEquals(12, required.path("minimumPasswordLength").asInt());
     assertTrue(first.headers().allValues("Set-Cookie").stream()
         .noneMatch(value -> value.startsWith("IIAM_REFRESH=")));
     assertTrue(authenticationStore.sessions(owner).isEmpty());
     String challenge = required.path("challengeToken").asText();
     assertThrows(AuthenticationFailure.class,
         () -> authentication.complete(challenge, PASSWORD, Purpose.PASSWORD_RESET));
+
+    var invalid = browser("/authentication/login/password-change",
+        json.writeValueAsString(Map.of("token", challenge, "password", "short12345")),
+        cookie, proof);
+    assertEquals(400, invalid.statusCode());
+    assertEquals("INVALID_PASSWORD", json.readTree(invalid.body()).path("code").asText());
+    assertTrue(authenticationStore.sessions(owner).isEmpty());
 
     String newPassword = "Replacement login password 123!";
     String completion = json.writeValueAsString(Map.of("token", challenge, "password", newPassword));

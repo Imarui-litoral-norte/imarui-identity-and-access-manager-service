@@ -30,6 +30,14 @@ public class AuthenticationFailureHandler {
     return problem(403, "ACCESS_DENIED");
   }
 
+  @ExceptionHandler(br.com.imarui.ima.authentication.core.domain.model.Credential.InvalidPassword.class)
+  public ResponseEntity<ProblemDetail> invalidPassword(
+      br.com.imarui.ima.authentication.core.domain.model.Credential.InvalidPassword error) {
+    var response = problem(400, "INVALID_PASSWORD");
+    response.getBody().setDetail(error.getMessage());
+    return response;
+  }
+
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<ProblemDetail> validation() {
     return problem(400, "AUTHENTICATION_VALIDATION_ERROR");

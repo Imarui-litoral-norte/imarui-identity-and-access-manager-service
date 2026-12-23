@@ -36,17 +36,26 @@ public record Credential(
     return new Credential(identityId, hash, 0, null, true, createdAt, now);
   }
 
+  public static int minimumPasswordLength(boolean operationalEmployee) {
+    return operationalEmployee ? 4 : 12;
+  }
+
+  public static final class InvalidPassword extends IllegalArgumentException {
+    public InvalidPassword(int minimum) {
+      super("Password must have at least " + minimum + " characters and at most 72 UTF-8 bytes.");
+    }
+  }
+
   public static void validatePassword(String password) {
     validatePassword(password, false);
   }
 
   public static void validatePassword(String password, boolean operationalEmployee) {
-    int minimum = operationalEmployee ? 4 : 12;
+    int minimum = minimumPasswordLength(operationalEmployee);
     if (password == null || password.isBlank()
         || password.codePointCount(0, password.length()) < minimum
         || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
-      throw new IllegalArgumentException(
-          "Password must have at least " + minimum + " characters and at most 72 UTF-8 bytes.");
+      throw new InvalidPassword(minimum);
   }
 
   @Override
