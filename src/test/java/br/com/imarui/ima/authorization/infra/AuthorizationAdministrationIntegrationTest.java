@@ -442,6 +442,30 @@ class AuthorizationAdministrationIntegrationTest extends IdentityIntegrationSupp
     assertThrows(SecurityException.class,() -> rules.bootstrapCatalogAuthority(code,PLATFORM,REASON));
   }
 
+  @Test void initialAuthorityOptionsAndBulkGrantRespectRootEligibility() {
+    var first = externalPermission();
+    var second = externalPermission();
+    var tenantScope = scope();
+    var options = rules.initialAuthorityOptions(tenantScope);
+    assertEquals(PLATFORM, options.preferredRootId());
+    var platform = options.roots().stream().filter(root -> root.id().equals(PLATFORM)).findFirst().orElseThrow();
+    assertEquals(scopes.find(PLATFORM).orElseThrow().name(), platform.name());
+    assertTrue(platform.permissions().stream().anyMatch(permission -> permission.code().equals(first)));
+    assertTrue(options.roots().stream().noneMatch(root -> root.id().equals(tenantScope)));
+
+    assertThrows(SecurityException.class,
+        () -> rules.bootstrapCatalogAuthorityBulk(Set.of(first, "IDENTITY_READ"), PLATFORM, REASON));
+    assertThrows(IllegalArgumentException.class,
+        () -> rules.bootstrapCatalogAuthorityBulk(Set.of(first, second), tenantScope, REASON));
+    var granted = rules.bootstrapCatalogAuthorityBulk(Set.of(first, second), PLATFORM, REASON);
+    assertEquals(Set.of(first, second), granted.stream().map(PermissionDelegation::permission)
+        .collect(java.util.stream.Collectors.toSet()));
+    assertFalse(allowed(reviewer, first, tenantScope));
+    var updated = rules.initialAuthorityOptions(tenantScope).roots().stream()
+        .filter(root -> root.id().equals(PLATFORM)).findFirst().orElseThrow();
+    assertTrue(updated.permissions().stream().noneMatch(permission -> Set.of(first, second).contains(permission.code())));
+  }
+
   @Test void externalAuthorityIsApprovedSeparatelyForEachIndependentRoot() {
     var code=externalPermission(); rules.bootstrapCatalogAuthority(code,PLATFORM,REASON);
     var independent=hierarchy.create(unique("ROOT"),"Independent root",null,REASON);

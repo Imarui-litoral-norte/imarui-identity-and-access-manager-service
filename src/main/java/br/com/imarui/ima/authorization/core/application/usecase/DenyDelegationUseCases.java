@@ -3,7 +3,10 @@ package br.com.imarui.ima.authorization.core.application.usecase;
 import br.com.imarui.ima.authorization.core.application.command.PolicyChangeReason;
 import br.com.imarui.ima.authorization.core.application.service.AuthorizationMutationGuard;
 import br.com.imarui.ima.authorization.core.domain.model.*;
+import br.com.imarui.ima.authorization.core.application.port.AuthorizationActor;
 import br.com.imarui.ima.authorization.core.domain.policy.AuthorizationPolicyState;
+import br.com.imarui.ima.authorization.core.domain.policy.EffectiveAuthorizationEvaluator;
+import br.com.imarui.ima.authorization.core.domain.policy.ScopeHierarchy;
 import br.com.imarui.ima.authorization.core.repository.*;
 import java.time.Clock;
 import java.util.*;
@@ -20,6 +23,8 @@ public class DenyDelegationUseCases {
   private final AuthorizationPolicyRepository policies;
   private final AuthorizationCatalog catalog;
   private final Clock clock;
+  private final AuthorizationActor actors;
+  private final EffectiveAuthorizationEvaluator evaluator = new EffectiveAuthorizationEvaluator();
 
   public DenyRule deny(String permission,UUID scope,UUID identity,Long role,PolicyChangeReason reason) {
     var context=guard.begin("AUTHORIZATION_DENY_MANAGE",scope,reason);
@@ -102,27 +107,97 @@ public class DenyDelegationUseCases {
   }
 
   /** Explicit central first-authority approval; registration alone cannot invoke or perform this operation. */
-  public PermissionDelegation bootstrapCatalogAuthority(String permission,UUID rootScope,PolicyChangeReason reason) {
-    var context=guard.begin("AUTHORIZATION_DELEGATION_MANAGE",rootScope,reason);
-    guard.require(context.before(),context.actor(),"AUTHORIZATION_CATALOG_MANAGE",AuthorizationScope.PLATFORM_ID);
-    if (!guard.rootIdentity(context.before(),context.actor())) throw new SecurityException("Initial catalog authority requires an existing ROOT operator.");
-    var tree=new br.com.imarui.ima.authorization.core.domain.policy.ScopeHierarchy(context.before().scopes());
-    if (tree.ancestors(rootScope).size()!=1) throw new IllegalArgumentException("Initial authority must use an administered root boundary.");
-    var definition=catalog.permissions().stream().filter(p -> p.getCode().equals(permission)).findFirst()
-        .orElseThrow(() -> new NoSuchElementException("Permission not found."));
-    if (definition.getServiceCode().equals("iiam") || definition.isDeprecated())
-      throw new SecurityException("Internal and deprecated permissions cannot use catalog authority bootstrap.");
-    if (context.before().delegations().stream().anyMatch(d -> d.permission().equals(permission) && tree.covers(rootScope,d.scopeId())))
-      throw new SecurityException("Initial authority already existed; ordinary redelegation or controlled recovery is required.");
-    var decision=new br.com.imarui.ima.authorization.core.domain.policy.EffectiveAuthorizationEvaluator()
-        .evaluate(context.before(),context.actor(),permission,rootScope);
-    if (decision.reason()==br.com.imarui.ima.authorization.core.domain.policy.EffectiveAuthorizationEvaluator.Reason.EXPLICIT_DENY)
-      throw new SecurityException("A DENY cannot be bypassed by initial governance approval.");
-    var now=clock.instant();
-    var delegation=new PermissionDelegation(UUID.randomUUID(),context.actor(),permission,rootScope,true,true,reason.reason(),now,now,0);
-    mutations.saveDelegation(delegation);
-    mutations.audit(context.actor(),"CATALOG_AUTHORITY_BOOTSTRAPPED","PERMISSION_DELEGATION",delegation.id().toString(),rootScope,reason,null,delegation,now);
-    return delegation;
+  public record InitialPermission(String code, String description, String module, String owner) {}
+  public record InitialRoot(UUID id, String name, List<InitialPermission> permissions) {}
+  public record InitialAuthorityOptions(UUID preferredRootId, List<InitialRoot> roots) {}
+
+  @Transactional(readOnly = true)
+  public InitialAuthorityOptions initialAuthorityOptions(UUID scopeId) {
+    var state = policies.current();
+    var tree = new ScopeHierarchy(state.scopes());
+    var actor = actors.requireIdentityId();
+    requireInitialCatalogManager(state, actor, tree);
+    var permissions = initialCatalogPermissions();
+    var roots = state.scopes().stream()
+        .filter(scope -> scope.parentId() == null)
+        .filter(scope -> evaluator.evaluate(state, actor, "AUTHORIZATION_DELEGATION_MANAGE", scope.id(), tree).allowed())
+        .sorted(Comparator.comparing(AuthorizationScope::name).thenComparing(AuthorizationScope::id))
+        .map(scope -> {
+          var existing = previousAuthority(state, tree, scope.id());
+          var available = permissions.stream()
+              .filter(permission -> !existing.contains(permission.code()))
+              .filter(permission -> !explicitlyDenied(state, tree, actor, permission.code(), scope.id()))
+              .toList();
+          return new InitialRoot(scope.id(), scope.name(), available);
+        }).toList();
+    UUID preferred = state.scopes().stream().filter(scope -> scope.id().equals(scopeId))
+        .findFirst().map(scope -> {
+          var path = tree.ancestors(scope.id());
+          return path.get(path.size() - 1).id();
+        }).orElse(null);
+    return new InitialAuthorityOptions(preferred, roots);
+  }
+
+  public PermissionDelegation bootstrapCatalogAuthority(String permission, UUID rootScope, PolicyChangeReason reason) {
+    return bootstrapCatalogAuthorityBulk(Set.of(permission), rootScope, reason).get(0);
+  }
+
+  public List<PermissionDelegation> bootstrapCatalogAuthorityBulk(
+      Set<String> permissions, UUID rootScope, PolicyChangeReason reason) {
+    var context = guard.begin("AUTHORIZATION_DELEGATION_MANAGE", rootScope, reason);
+    var state = context.before();
+    var actor = context.actor();
+    var tree = context.hierarchy();
+    requireInitialCatalogManager(state, actor, tree);
+    if (tree.ancestors(rootScope).size() != 1)
+      throw new IllegalArgumentException("Initial authority must use an administered root boundary.");
+    var catalogCodes = initialCatalogPermissions().stream().map(InitialPermission::code)
+        .collect(java.util.stream.Collectors.toSet());
+    var existing = previousAuthority(state, tree, rootScope);
+    var ordered = permissions.stream().sorted().toList();
+    for (var permission : ordered) {
+      known(state, permission);
+      if (!catalogCodes.contains(permission))
+        throw new SecurityException("Internal and deprecated permissions cannot use catalog authority bootstrap.");
+      if (existing.contains(permission))
+        throw new SecurityException("Initial authority already existed; ordinary redelegation or controlled recovery is required.");
+      if (explicitlyDenied(state, tree, actor, permission, rootScope))
+        throw new SecurityException("A DENY cannot be bypassed by initial governance approval.");
+    }
+    var now = clock.instant();
+    return ordered.stream().map(permission -> {
+      var delegation = new PermissionDelegation(UUID.randomUUID(), actor, permission, rootScope,
+          true, true, reason.reason(), now, now, 0);
+      mutations.saveDelegation(delegation);
+      mutations.audit(actor, "CATALOG_AUTHORITY_BOOTSTRAPPED", "PERMISSION_DELEGATION",
+          delegation.id().toString(), rootScope, reason, null, delegation, now);
+      return delegation;
+    }).toList();
+  }
+
+  private void requireInitialCatalogManager(AuthorizationPolicyState state, UUID actor, ScopeHierarchy tree) {
+    guard.require(state, actor, "AUTHORIZATION_CATALOG_MANAGE", AuthorizationScope.PLATFORM_ID, tree);
+    if (!guard.rootIdentity(state, actor))
+      throw new SecurityException("Initial catalog authority requires an existing ROOT operator.");
+  }
+
+  private List<InitialPermission> initialCatalogPermissions() {
+    return catalog.permissions().stream()
+        .filter(permission -> !"iiam".equals(permission.getServiceCode()) && !permission.isDeprecated())
+        .map(permission -> new InitialPermission(permission.getCode(), permission.getDescription(),
+            permission.getModule(), permission.getServiceCode()))
+        .sorted(Comparator.comparing(InitialPermission::code)).toList();
+  }
+
+  private Set<String> previousAuthority(AuthorizationPolicyState state, ScopeHierarchy tree, UUID root) {
+    return state.delegations().stream().filter(delegation -> tree.covers(root, delegation.scopeId()))
+        .map(PermissionDelegation::permission).collect(java.util.stream.Collectors.toSet());
+  }
+
+  private boolean explicitlyDenied(AuthorizationPolicyState state, ScopeHierarchy tree, UUID actor,
+      String permission, UUID root) {
+    return evaluator.evaluate(state, actor, permission, root, tree).reason()
+        == EffectiveAuthorizationEvaluator.Reason.EXPLICIT_DENY;
   }
 
   private void known(AuthorizationPolicyState state,String code) {

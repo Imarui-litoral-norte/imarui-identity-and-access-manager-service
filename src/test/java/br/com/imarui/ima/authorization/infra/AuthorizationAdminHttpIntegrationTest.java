@@ -175,7 +175,12 @@ class AuthorizationAdminHttpIntegrationTest extends IdentityIntegrationSupport {
     hierarchy.revise(leaf.id(),leaf.name(),AuthorizationScope.Status.DISABLED,PLATFORM,REASON);
     var response=http("GET",API+"/scopes/"+leaf.id(),null,liveToken(reviewer));
     assertEquals(200,response.statusCode(),response.body());
-    assertEquals("DISABLED",json.readTree(response.body()).path("status").asText());
+    var scope = json.readTree(response.body());
+    assertEquals("DISABLED",scope.path("status").asText());
+    assertEquals(PLATFORM.toString(),scope.path("parentId").asText());
+    var parent = http("GET",API+"/scopes/"+PLATFORM,null,liveToken(reviewer));
+    assertEquals(200,parent.statusCode(),parent.body());
+    assertEquals(json.readTree(parent.body()).path("name").asText(),scope.path("parentName").asText());
   }
   @Test void explicitlyExposedMetricsRequireCurrentGlobalAuditAuthority() throws Exception {
     var rootJwt=liveToken(reviewer); var manager=localAdmin(); var managerJwt=liveToken(manager);

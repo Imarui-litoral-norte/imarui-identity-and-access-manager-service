@@ -152,6 +152,22 @@ public class AuthorizationAdminController {
   @PostMapping("/catalog/owners") public Map<String,Boolean> owner(@Valid @RequestBody Owner r) {
     return Map.of("changed",owners.enroll(r.serviceCode(),r.namespace(),reason(r.reason(),r.correlationId())));
   }
+  public record InitialAuthorityBulk(
+      @NotNull @Size(min=1,max=1000) Set<@NotBlank @Size(max=100) String> permissions,
+      @NotNull UUID rootScopeId, @NotBlank @Size(max=500) String reason, @NotNull UUID correlationId) {}
+
+  @GetMapping("/catalog/initial-authority")
+  public DenyDelegationUseCases.InitialAuthorityOptions initialAuthorityOptions(
+      @RequestParam(required=false) UUID scopeId) {
+    return rules.initialAuthorityOptions(scopeId);
+  }
+
+  @PostMapping("/catalog/initial-authority/bulk")
+  public List<Delegation> initialAuthorityBulk(@Valid @RequestBody InitialAuthorityBulk r) {
+    return rules.bootstrapCatalogAuthorityBulk(r.permissions(), r.rootScopeId(), reason(r.reason(),r.correlationId()))
+        .stream().map(Delegation::from).toList();
+  }
+
   @PostMapping("/catalog/initial-authority") public Delegation initialAuthority(@Valid @RequestBody InitialAuthority r) {
     return Delegation.from(rules.bootstrapCatalogAuthority(r.permission(),r.rootScopeId(),reason(r.reason(),r.correlationId())));
   }
