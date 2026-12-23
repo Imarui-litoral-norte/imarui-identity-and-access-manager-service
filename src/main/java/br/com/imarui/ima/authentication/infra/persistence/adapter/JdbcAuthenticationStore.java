@@ -105,6 +105,19 @@ public class JdbcAuthenticationStore implements AuthenticationStore {
         .findFirst();
   }
 
+  public boolean hasOpenPasswordRecovery(UUID identityId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists (
+          select 1 from authentication_audit a
+          where a.identity_id=? and a.event in ('PASSWORD_RECOVERY_REQUESTED','PASSWORD_RECOVERY_REQUESTED_NO_EMAIL')
+            and not exists (
+              select 1 from authentication_audit done where done.identity_id=a.identity_id
+                and done.id>a.id and done.event in ('PASSWORD_RESET','PASSWORD_CHANGED')
+            )
+        )
+        """, Boolean.class, identityId));
+  }
+
   public void addChallenge(AuthenticationChallenge c) {
     jdbc.update(
         "insert into authentication_challenges values(?,?,?,?,?,?,?)",

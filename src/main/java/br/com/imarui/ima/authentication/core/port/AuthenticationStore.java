@@ -15,6 +15,8 @@ public interface AuthenticationStore {
 
   void addChallenge(AuthenticationChallenge c);
 
+  boolean hasOpenPasswordRecovery(UUID identityId);
+
   void consumePurpose(UUID owner, AuthenticationChallenge.Purpose purpose, Instant now);
 
   void revokeSessions(UUID identity, Instant cutoff);

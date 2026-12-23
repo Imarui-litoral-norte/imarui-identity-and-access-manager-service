@@ -196,16 +196,16 @@ public class AuthenticationUseCases {
         .resolve(kind, identifier)
         .ifPresent(
             i -> {
-              if (purpose == Purpose.PASSWORD_RESET && i.active()) {
-                store.audit(i.id(), i.email() == null
+              if (purpose == Purpose.PASSWORD_RESET) {
+                var current = identities.lock(i.id()).orElse(null);
+                if (current == null || !current.active() || store.hasOpenPasswordRecovery(i.id())) return;
+                store.audit(i.id(), current.email() == null
                     ? "PASSWORD_RECOVERY_REQUESTED_NO_EMAIL" : "PASSWORD_RECOVERY_REQUESTED",
                     clock.instant());
-              }
-              if (i.email() != null
-                  && ((purpose == Purpose.ACCOUNT_ACTIVATION
-                          && i.status() == IdentityStatus.PENDING)
-                      || (purpose == Purpose.PASSWORD_RESET && i.active())))
+                if (current.email() != null) delivery.enqueue(i.id(), purpose);
+              } else if (i.email() != null && i.status() == IdentityStatus.PENDING) {
                 delivery.enqueue(i.id(), purpose);
+              }
             });
   }
 

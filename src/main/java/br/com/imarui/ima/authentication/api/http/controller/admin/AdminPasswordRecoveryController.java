@@ -28,6 +28,16 @@ public class AdminPasswordRecoveryController {
         where done.identity_id=a.identity_id and done.id>a.id
           and done.event in ('PASSWORD_RESET','PASSWORD_CHANGED'))
       """;
+  private static final String FIRST_OPEN = """
+      not exists (
+        select 1 from authentication_audit earlier
+        where earlier.identity_id=a.identity_id and earlier.id<a.id and earlier.event in (%s)
+          and not exists (
+            select 1 from authentication_audit done where done.identity_id=earlier.identity_id
+              and done.id>earlier.id and done.event in ('PASSWORD_RESET','PASSWORD_CHANGED')
+          )
+      )
+      """.formatted(EVENTS);
   private final NamedParameterJdbcTemplate jdbc;
   private final AuthorizationActor actors;
   private final AuthorizationPolicyRepository policies;
@@ -63,9 +73,9 @@ public class AdminPasswordRecoveryController {
             and c.consumed_at is null and c.expires_at>current_timestamp) as awaiting_completion
         from authentication_audit a
         join ima_identities i on i.id=a.identity_id
-        where a.event in (%s) and %s
+        where a.event in (%s) and %s and %s
         %s order by a.id desc limit :size offset :offset
-        """.formatted(EVENTS, UNRESOLVED, restrictions),
+        """.formatted(EVENTS, UNRESOLVED, FIRST_OPEN, restrictions),
         Map.of("tenants", ctx.tenants(), "size", size, "offset", (long) page * size),
         (rs, row) -> new RecoveryRequest(rs.getLong("id"), rs.getObject("identity_id", UUID.class),
             rs.getTimestamp("occurred_at").toInstant(), rs.getString("event").equals("PASSWORD_RECOVERY_REQUESTED"), rs.getBoolean("awaiting_completion")));
@@ -100,9 +110,9 @@ public class AdminPasswordRecoveryController {
     jdbc.query("select id from ima_identities where id=:id for update",
         Map.of("id", owner), (rs, row) -> rs.getObject(1, UUID.class));
     var pending = jdbc.queryForObject("select exists(select 1 from authentication_audit a where a.id=:id and "
-        + UNRESOLVED + ")", Map.of("id", id), Boolean.class);
+        + UNRESOLVED + " and " + FIRST_OPEN + ")", Map.of("id", id), Boolean.class);
     if (!Boolean.TRUE.equals(pending))
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Recovery request already completed.");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Recovery request is no longer the open request.");
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
         .body(new Issued(authentication.issueAdministrativeRecovery(actors.requireIdentityId(), owner, request.getRemoteAddr(), provisional)));
   }
