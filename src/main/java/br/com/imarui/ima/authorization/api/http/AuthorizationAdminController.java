@@ -43,6 +43,9 @@ public class AuthorizationAdminController {
       @NotBlank @Size(max=500) String reason,@NotNull UUID correlationId) {}
   public record Delegate(@NotNull UUID identityId,@NotBlank @Size(max=100) String permission,@NotNull UUID scopeId,boolean redelegable,
       @NotBlank @Size(max=500) String reason,@NotNull UUID correlationId) {}
+  public record DelegateBulk(@NotNull UUID identityId,
+      @NotNull @Size(min=1,max=1000) Set<@NotBlank @Size(max=100) String> permissions,
+      @NotNull UUID scopeId,boolean redelegable,@NotBlank @Size(max=500) String reason,@NotNull UUID correlationId) {}
   public record Owner(@NotBlank @Pattern(regexp="[a-z][a-z0-9-]{1,49}") String serviceCode,
       @NotBlank @Pattern(regexp="[a-z][a-z0-9-]{1,49}") String namespace,@NotBlank @Size(max=500) String reason,@NotNull UUID correlationId) {}
   public record InitialAuthority(@NotBlank @Size(max=100) String permission,@NotNull UUID rootScopeId,
@@ -135,6 +138,11 @@ public class AuthorizationAdminController {
   public void revokeDeny(@PathVariable UUID id,@Valid @RequestBody Change r) { versioned.revokeDeny(id,r.version(),reason(r.reason(),r.correlationId())); }
   @PostMapping("/delegations")
   public Delegation delegate(@Valid @RequestBody Delegate r) { return Delegation.from(rules.delegate(r.identityId(),r.permission(),r.scopeId(),r.redelegable(),reason(r.reason(),r.correlationId()))); }
+  @PostMapping("/delegations/bulk")
+  public List<Delegation> delegateBulk(@Valid @RequestBody DelegateBulk r) {
+    return rules.delegateBulk(r.identityId(),r.permissions(),r.scopeId(),r.redelegable(),reason(r.reason(),r.correlationId()))
+        .stream().map(Delegation::from).toList();
+  }
   @GetMapping("/delegations")
   public AuthorizationQueries.Page<Delegation> delegations(@RequestParam UUID scopeId,@RequestParam(required=false) UUID identityId,
       @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) { return map(queries.delegations(scopeId,identityId,page,size),Delegation::from); }

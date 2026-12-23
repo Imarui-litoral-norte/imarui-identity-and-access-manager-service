@@ -57,11 +57,26 @@ public class DenyDelegationUseCases {
   }
 
   public PermissionDelegation delegate(UUID recipient,String permission,UUID scope,boolean redelegable,PolicyChangeReason reason) {
+    return delegateBulk(recipient,Set.of(permission),scope,redelegable,reason).get(0);
+  }
+
+  public List<PermissionDelegation> delegateBulk(UUID recipient,Set<String> permissions,UUID scope,
+      boolean redelegable,PolicyChangeReason reason) {
     var context=guard.begin("AUTHORIZATION_DELEGATION_MANAGE",scope,reason);
     if (context.actor().equals(recipient)) throw new SecurityException("Self-delegation is forbidden.");
-    known(context.before(),permission);
-    // Passing grant authority to another subject is itself a redelegation, even when the recipient may not pass it on.
-    for (var target:guard.descendants(context.before(),scope)) guard.delegate(context.before(),context.actor(),permission,target,true,context.hierarchy());
+    var targets=guard.descendants(context.before(),scope);
+    for (var permission:permissions) {
+      known(context.before(),permission);
+      // Passing grant authority requires redelegation rights, regardless of the recipient's settings.
+      for (var target:targets) guard.delegate(context.before(),context.actor(),permission,target,true,context.hierarchy());
+    }
+    return permissions.stream()
+        .map(permission -> saveDelegation(context,recipient,permission,scope,redelegable,reason))
+        .toList();
+  }
+
+  private PermissionDelegation saveDelegation(AuthorizationMutationGuard.Context context,UUID recipient,
+      String permission,UUID scope,boolean redelegable,PolicyChangeReason reason) {
     var existing=context.before().delegations().stream().filter(d -> d.active() && d.identityId().equals(recipient)
         && d.permission().equals(permission) && d.scopeId().equals(scope)).findFirst().orElse(null);
     if (existing!=null && existing.redelegable()==redelegable) return existing;

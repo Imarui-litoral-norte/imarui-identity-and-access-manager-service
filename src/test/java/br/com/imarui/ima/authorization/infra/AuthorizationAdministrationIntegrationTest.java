@@ -132,6 +132,27 @@ class AuthorizationAdministrationIntegrationTest extends IdentityIntegrationSupp
     assertThrows(SecurityException.class,() -> rules.delegate(recipient.getId().value(),"IDENTITY_READ",scope(),false,REASON));
   }
 
+  @Test void bulkDelegationChecksEveryPermissionAndCanBeRetried() {
+    var manager=user();
+    var recipient=user().getId().value();
+    var scope=scope();
+    var permissions=new LinkedHashSet<>(List.of("IDENTITY_READ","TENANT_READ"));
+    operator(manager,scope,Set.of("AUTHORIZATION_DELEGATION_MANAGE"));
+    rules.delegate(manager.getId().value(),"IDENTITY_READ",scope,true,REASON);
+
+    actor(manager.getId());
+    assertThrows(SecurityException.class,() -> rules.delegateBulk(recipient,permissions,scope,false,REASON));
+    new TransactionTemplate(transactions).executeWithoutResult(tx ->
+        assertTrue(policy.current().delegations().stream().noneMatch(d -> d.identityId().equals(recipient))));
+
+    actor(reviewer.getId());
+    rules.delegate(manager.getId().value(),"TENANT_READ",scope,true,REASON);
+    actor(manager.getId());
+    var result=rules.delegateBulk(recipient,permissions,scope,false,REASON);
+    assertEquals(permissions,new HashSet<>(result.stream().map(PermissionDelegation::permission).toList()));
+    assertEquals(result,rules.delegateBulk(recipient,permissions,scope,false,REASON));
+  }
+
   @Test void descendantAdministratorCannotEditAnAncestorOwnedSharedRole() {
     var manager=user(); operator(manager,scope(),Set.of("AUTHORIZATION_ROLE_MANAGE"));
     var shared=roles.create("Shared",Role.Ownership.SCOPE,PLATFORM,null,Set.of("IDENTITY_READ"),REASON);
