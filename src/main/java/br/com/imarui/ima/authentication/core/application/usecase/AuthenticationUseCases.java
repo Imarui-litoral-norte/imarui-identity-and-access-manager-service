@@ -60,7 +60,6 @@ public class AuthenticationUseCases {
         || !identity.active()
         || identity.nickname() == null
         || !credential.allowed(now)
-        || (matches && shortPassword(password) && !store.isOperationalEmployee(identity.id()))
         || !matches) {
       if (credential != null && identity.active() && credential.allowed(now) && !matches)
         store.save(credential.failed(now));
@@ -75,7 +74,7 @@ public class AuthenticationUseCases {
   }
 
   public record PasswordChangeRequired(boolean passwordChangeRequired, String challengeToken,
-      Instant expiresAt, int minimumPasswordLength) {
+      Instant expiresAt) {
     @Override
     public String toString() {
       return "PasswordChangeRequired[REDACTED]";
@@ -105,8 +104,7 @@ public class AuthenticationUseCases {
     store.consumePurpose(identity.id(), Purpose.PASSWORD_RESET, now);
     store.addChallenge(new AuthenticationChallenge(UUID.randomUUID(), identity.id(), Purpose.PASSWORD_RESET,
         loginChallengeHash(token), now, provisional.expiresAt(), null));
-    return java.util.Optional.of(new PasswordChangeRequired(true, token, provisional.expiresAt(),
-        Credential.minimumPasswordLength(store.isOperationalEmployee(identity.id()))));
+    return java.util.Optional.of(new PasswordChangeRequired(true, token, provisional.expiresAt()));
   }
 
   @Transactional
@@ -346,7 +344,8 @@ public class AuthenticationUseCases {
         || (purpose == Purpose.ACCOUNT_ACTIVATION
             ? identity.status() != IdentityStatus.PENDING
             : !identity.active())) throw new AuthenticationFailure();
-    validateNewPassword(identity.id(), password);
+    if (purpose == Purpose.PASSWORD_RESET) Credential.validateRecoveryPassword(password);
+    else validateNewPassword(identity.id(), password);
     if (c == null) c = new Credential(identity.id(), null, 0, null, true, now, now);
     store.save(c.password(passwords.hash(password), now));
     store.consumePurpose(identity.id(), purpose, now);
