@@ -106,6 +106,7 @@ class AuthenticationIntegrationTest extends IdentityIntegrationSupport {
     var identity = pending(IdentityKind.PERSON, "provisional-login");
     complete(identity);
     var owner = identity.getId().value();
+    actor(identity.getId());
     var provisional = authentication.issueAdministrativeRecovery(owner, owner, "integration", true);
     var csrf = http("GET", "/authentication/csrf", null, null);
     String cookie = csrf.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
