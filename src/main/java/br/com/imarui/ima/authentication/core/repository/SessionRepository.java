@@ -11,6 +11,7 @@ public interface SessionRepository {
 
     List<Session> findAll();
     List<Session> findPage(int page,int size);
+    List<Session> findPageByIdentityId(java.util.UUID identityId, int page, int size);
 
     Optional<Session> findById(Long id);
 

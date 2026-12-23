@@ -11,6 +11,7 @@ public interface RefreshTokenRepository {
 
     List<RefreshToken> findAll();
     List<RefreshToken> findPage(int page,int size);
+    List<RefreshToken> findPageBySessionId(Long sessionId,int page,int size);
 
     Optional<RefreshToken> findById(Long id);
 

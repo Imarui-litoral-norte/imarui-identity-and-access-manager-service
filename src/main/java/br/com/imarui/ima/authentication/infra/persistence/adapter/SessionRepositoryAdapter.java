@@ -47,6 +47,13 @@ public class SessionRepositoryAdapter
     }
 
 
+    @Override
+    public List<Session> findPageByIdentityId(java.util.UUID identityId, int page, int size) {
+        var pageable = org.springframework.data.domain.PageRequest.of(page, size,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+        return jpaRepository.findByIdentityId(identityId, pageable).stream().map(SessionMapper::toDomain).toList();
+    }
+
     public List<Session> findPage(int page,int size) {
         var values=jpaRepository.findAll(org.springframework.data.domain.PageRequest.of(page,size,org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"id"))).getContent();
         return values.stream().map(SessionMapper::toDomain).toList();

@@ -47,8 +47,9 @@ public class AdminRefreshTokenController {
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AdminRefreshTokenResponseDTO.class))
             )
     )
-    public ResponseEntity<List<AdminRefreshTokenResponseDTO>> findAll(@org.springframework.web.bind.annotation.RequestParam(defaultValue="0") @jakarta.validation.constraints.Min(0) int page, @org.springframework.web.bind.annotation.RequestParam(defaultValue="100") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size) {
-        List<AdminRefreshTokenResult> results = adminRefreshTokenService.findPage(page,size);
+    public ResponseEntity<List<AdminRefreshTokenResponseDTO>> findAll(@org.springframework.web.bind.annotation.RequestParam(defaultValue="0") @jakarta.validation.constraints.Min(0) int page, @org.springframework.web.bind.annotation.RequestParam(defaultValue="100") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) @jakarta.validation.constraints.Positive Long sessionId) {
+        List<AdminRefreshTokenResult> results = adminRefreshTokenService.findPage(page,size,sessionId);
         return ResponseEntity.ok(AdminRefreshTokenResponseDTO.from(results));
     }
 

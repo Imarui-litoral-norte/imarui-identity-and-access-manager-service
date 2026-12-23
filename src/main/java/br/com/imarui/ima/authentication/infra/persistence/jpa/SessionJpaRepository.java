@@ -12,6 +12,8 @@ import java.util.Optional;
 public interface SessionJpaRepository
         extends JpaRepository<SessionEntity, Long> {
 
+    java.util.List<SessionEntity> findByIdentityId(java.util.UUID identityId, org.springframework.data.domain.Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT session

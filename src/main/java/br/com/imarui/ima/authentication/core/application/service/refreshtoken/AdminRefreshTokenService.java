@@ -21,7 +21,16 @@ public class AdminRefreshTokenService {
     private final Clock clock;
 
     @Transactional(readOnly=true)
-    public List<AdminRefreshTokenResult> findPage(int page,int size){access.requirePlatform("AUTHENTICATION_REFRESH_TOKEN_READ"); return AdminRefreshTokenResult.from(refreshTokenRepository.findPage(page,size));}
+    public List<AdminRefreshTokenResult> findPage(int page,int size) {
+        return findPage(page,size,null);
+    }
+
+    @Transactional(readOnly=true)
+    public List<AdminRefreshTokenResult> findPage(int page,int size,Long sessionId) {
+        access.requirePlatform("AUTHENTICATION_REFRESH_TOKEN_READ");
+        return AdminRefreshTokenResult.from(sessionId == null ? refreshTokenRepository.findPage(page,size)
+                : refreshTokenRepository.findPageBySessionId(sessionId,page,size));
+    }
 
     @Transactional(readOnly = true)
     public List<AdminRefreshTokenResult> findAll() {

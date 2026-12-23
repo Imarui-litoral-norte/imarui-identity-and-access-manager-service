@@ -22,7 +22,16 @@ public class AdminSessionService {
     private final br.com.imarui.ima.authentication.core.repository.RefreshTokenRepository refreshTokens;
 
     @Transactional(readOnly=true)
-    public List<AdminSessionResult> findPage(int page,int size){access.requirePlatform("AUTHENTICATION_SESSION_READ"); return AdminSessionResult.from(sessionRepository.findPage(page,size));}
+    public List<AdminSessionResult> findPage(int page, int size) {
+        return findPage(page, size, null);
+    }
+
+    @Transactional(readOnly=true)
+    public List<AdminSessionResult> findPage(int page, int size, java.util.UUID identityId) {
+        access.requirePlatform("AUTHENTICATION_SESSION_READ");
+        return AdminSessionResult.from(identityId == null ? sessionRepository.findPage(page, size)
+                : sessionRepository.findPageByIdentityId(identityId, page, size));
+    }
 
     @Transactional(readOnly = true)
     public List<AdminSessionResult> findAll() {

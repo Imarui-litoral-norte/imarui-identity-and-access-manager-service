@@ -177,6 +177,13 @@ public class RefreshTokenRepositoryAdapter
         }
     }
 
+    @Override
+    public List<RefreshToken> findPageBySessionId(Long sessionId,int page,int size) {
+        var pageable = org.springframework.data.domain.PageRequest.of(page,size,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"id"));
+        return mapToDomains(jpaRepository.findAllBySessionId(sessionId,pageable));
+    }
+
     public List<RefreshToken> findPage(int page,int size) {
         var values=jpaRepository.findAll(org.springframework.data.domain.PageRequest.of(page,size,org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"id"))).getContent();
         return mapToDomains(values);

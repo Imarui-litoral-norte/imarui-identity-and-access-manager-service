@@ -47,8 +47,9 @@ public class AdminSessionController {
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AdminSessionResponseDTO.class))
             )
     )
-    public ResponseEntity<List<AdminSessionResponseDTO>> findAll(@org.springframework.web.bind.annotation.RequestParam(defaultValue="0") @jakarta.validation.constraints.Min(0) int page, @org.springframework.web.bind.annotation.RequestParam(defaultValue="100") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size) {
-        List<AdminSessionResult> results = adminSessionService.findPage(page,size);
+    public ResponseEntity<List<AdminSessionResponseDTO>> findAll(@org.springframework.web.bind.annotation.RequestParam(defaultValue="0") @jakarta.validation.constraints.Min(0) int page, @org.springframework.web.bind.annotation.RequestParam(defaultValue="100") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) java.util.UUID identityId) {
+        List<AdminSessionResult> results = adminSessionService.findPage(page,size,identityId);
         return ResponseEntity.ok(AdminSessionResponseDTO.from(results));
     }
 

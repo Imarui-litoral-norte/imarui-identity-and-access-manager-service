@@ -52,6 +52,8 @@ public interface RefreshTokenJpaRepository
             RefreshTokenStatus status
     );
 
+    java.util.List<RefreshTokenEntity> findAllBySessionId(Long sessionId, org.springframework.data.domain.Pageable pageable);
+
     Optional<RefreshTokenEntity> findBySessionId(
             Long sessionId
     );
